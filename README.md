@@ -41,7 +41,8 @@ Needs Python 3.12 and PostgreSQL (or a Neon database).
     pip install -r requirements.txt
     cp ../.env.example .env            # then fill it in
     alembic upgrade head
-    python -m scripts.seed             # imports data/, safe to repeat
+    python -m scripts.seed --plan      # read-only preview of inserts and skipped ids
+    python -m scripts.seed             # inserts missing ids only; never updates existing rows
     uvicorn app.main:create_app --factory --reload
 
 For local work, use the loopback-only disposable PostgreSQL test instance described in
