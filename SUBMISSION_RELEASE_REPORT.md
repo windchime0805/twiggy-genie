@@ -6,8 +6,9 @@
 
 - Repository: https://github.com/windchime0805/twiggy-genie
 - Branch: `main`
-- Release commit: `7f6fa33b7ef63d50c9b5cdcf99adb5920f5bd934`
-- Push: succeeded with a normal fast-forward update; remote `HEAD` matches this commit.
+- Source release commit: `7f6fa33b7ef63d50c9b5cdcf99adb5920f5bd934`
+- Vercel proxy and Render verification commit: `c0894c1261594d4bfcb784a100d999feeafc33ec`
+- Both pushes succeeded with normal fast-forward updates; no force-push was used.
 
 ## Deployment status
 
