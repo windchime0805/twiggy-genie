@@ -4,8 +4,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import auth, commerce, eval as eval_api
+from app.api import auth, commerce, eval as eval_api, genie
 from app.database import get_engine
+from app.llm.factory import close_providers
 from app.mcp_server.server import build_mcp_app
 from app.services.errors import CommerceError
 
@@ -15,13 +16,17 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        async with mcp.session_manager.run():
-            yield
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            await close_providers()
 
     app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
     app.include_router(auth.router)
     app.include_router(eval_api.router)
     app.include_router(commerce.router)
+    app.include_router(genie.router)
 
     @app.exception_handler(CommerceError)
     def commerce_error(_, exc: CommerceError):

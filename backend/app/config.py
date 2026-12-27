@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     mcp_allowed_hosts: str = ""
     # Order simulator: seconds spent in each status
     order_step_seconds: int = Field(default=60, gt=0)
+    genie_enabled: bool = True
+    llm_provider: str = ""
+    demo_mode_enabled: bool = False
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = ""
+    llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    genie_max_tool_calls: int = Field(default=8, ge=1, le=32)
+    genie_max_iterations: int = Field(default=6, ge=1, le=20)
+    genie_max_history_messages: int = Field(default=20, ge=2, le=100)
+    mcp_base_url: str = ""
 
     @property
     def sqlalchemy_url(self) -> str:

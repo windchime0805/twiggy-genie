@@ -10,5 +10,16 @@ venv/
 .pytest_cache/
 node_modules/
 dist/
+.vercel/
+frontend/playwright-report/
+frontend/test-results/
+coverage/
 *.log
 .DS_Store
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+*.sql.gz
+*.zip

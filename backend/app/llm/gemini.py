@@ -1,0 +1,107 @@
+"""Google's current Gen AI SDK adapter with manual, bounded function calling."""
+import asyncio
+import json
+from typing import Any
+
+from app.llm.base import LLMMessage, LLMProviderError, LLMResponse, LLMToolCall, LLMToolDefinition, LLMUsage
+
+
+class GeminiProvider:
+    def __init__(self, *, api_key: str, model: str, timeout_seconds: int = 30):
+        if not api_key:
+            raise LLMProviderError("provider_not_configured", "GEMINI_API_KEY is not configured.")
+        if not model:
+            raise LLMProviderError("provider_not_configured", "GEMINI_MODEL is not configured.")
+        from google import genai
+
+        self._client = genai.Client(api_key=api_key)
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+
+    async def aclose(self) -> None:
+        await self._client.aio.aclose()
+
+    @staticmethod
+    def _contents(messages: list[LLMMessage], types: Any) -> list[Any]:
+        contents = []
+        for message in messages:
+            parts = []
+            if message.content:
+                parts.append(types.Part.from_text(text=message.content))
+            for call in message.tool_calls:
+                parts.append(types.Part(function_call=types.FunctionCall(
+                    id=call.id, name=call.name, args=call.arguments)))
+            if message.role == "tool":
+                try:
+                    payload = json.loads(message.content)
+                except (TypeError, json.JSONDecodeError):
+                    payload = {"text": message.content}
+                parts = [types.Part.from_function_response(name=message.tool_name or "unknown", response=payload)]
+            contents.append(types.Content(role="model" if message.role == "assistant" else "user", parts=parts))
+        return contents
+
+    async def complete(self, *, system: str, messages: list[LLMMessage],
+                       tools: list[LLMToolDefinition]) -> LLMResponse:
+        from google.genai import errors, types
+
+        declarations = [types.FunctionDeclaration(
+            name=tool.name,
+            description=tool.description,
+            parameters_json_schema=tool.input_schema or {"type": "object", "properties": {}},
+        ) for tool in tools]
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=[types.Tool(function_declarations=declarations)] if declarations else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        try:
+            response = await asyncio.wait_for(
+                self._client.aio.models.generate_content(
+                    model=self.model, contents=self._contents(messages, types), config=config),
+                timeout=self.timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise LLMProviderError("provider_timeout", "The language model took too long to respond.",
+                                   retryable=True) from exc
+        except errors.APIError as exc:
+            code = getattr(exc, "code", None)
+            if code == 429:
+                raise LLMProviderError("provider_quota", "The language model is at its request limit.",
+                                       retryable=True) from exc
+            if code == 404:
+                raise LLMProviderError("model_unavailable", "The configured language model is unavailable.") from exc
+            raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
+                                   retryable=True) from exc
+        except Exception as exc:
+            raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
+                                   retryable=True) from exc
+
+        candidates = getattr(response, "candidates", None) or []
+        candidate = candidates[0] if candidates else None
+        content = getattr(candidate, "content", None)
+        parts = getattr(content, "parts", None) or []
+        text_parts: list[str] = []
+        calls: list[LLMToolCall] = []
+        for index, part in enumerate(parts):
+            text = getattr(part, "text", None)
+            if text:
+                text_parts.append(text)
+            function_call = getattr(part, "function_call", None)
+            if function_call:
+                args = getattr(function_call, "args", None) or {}
+                if not isinstance(args, dict):
+                    raise LLMProviderError("malformed_response", "The language model returned invalid tool arguments.")
+                calls.append(LLMToolCall(
+                    id=getattr(function_call, "id", None) or f"gemini-call-{index}",
+                    name=getattr(function_call, "name", ""), arguments=args))
+        usage_meta = getattr(response, "usage_metadata", None)
+        usage = LLMUsage(
+            input_tokens=getattr(usage_meta, "prompt_token_count", None),
+            output_tokens=getattr(usage_meta, "candidates_token_count", None),
+            total_tokens=getattr(usage_meta, "total_token_count", None),
+        )
+        text = "\n".join(text_parts).strip() or None
+        if not text and not calls:
+            raise LLMProviderError("empty_response", "The language model returned an empty response.")
+        return LLMResponse(content=text, tool_calls=calls, usage=usage,
+                           finish_reason=str(getattr(candidate, "finish_reason", "") or "") or None)

@@ -1,6 +1,6 @@
 # Architecture
 
-One FastAPI process serves the REST API and MCP. Genie and the web UI (not built yet) join it.
+One FastAPI process serves the REST API, MCP, and Genie. The web UI is not built yet.
 
 ```mermaid
 flowchart LR
@@ -9,10 +9,10 @@ flowchart LR
   subgraph FastAPI
     API[REST /api] --> SVC[Services]
     MCP[/mcp Streamable HTTP/] --> SVC
-    GENIE[Genie agent - planned] -->|MCP, same tools| MCP
+    GENIE[Genie agent /api/genie] -->|authenticated Streamable HTTP| MCP
   end
   WEB --> GENIE
-  GENIE --> LLM[LLM provider - planned]
+  GENIE --> LLM[Gemini provider or fake in tests]
   SVC --> DB[(PostgreSQL / Neon)]
 ```
 
@@ -42,6 +42,7 @@ The folder is `mcp_server` so it is not confused with the SDK package `mcp`.
   without details, so internals do not leak.
 - Tools carry read-only or destructive hints. These are advice to the client, not a safety control.
 - Stateless HTTP: each request is authenticated on its own.
+- Genie uses the MCP schemas dynamically but omits `place_order` from the model-visible tool declarations.
 
 ## Data model
 ```mermaid
@@ -52,6 +53,8 @@ erDiagram
   users ||--o{ confirmations : owns
   carts ||--o{ confirmations : "previewed as"
   users ||--o{ orders : owns
+  users ||--o{ genie_conversations : owns
+  genie_conversations ||--o{ genie_messages : contains
   confirmations ||--o| orders : "used once by"
   orders ||--|{ order_items : contains
   restaurants ||--|{ dishes : serves
@@ -89,8 +92,11 @@ sequenceDiagram
   S-->>C: order
 ```
 
-The simulator is a pure function of `placed_at` and the current time.
-An external client can call preview then place without a human: the competition contract allows it.
+The simulator is a pure function of `placed_at` and the current time. The commerce services enforce an
+authenticated, owned, unexpired, unused preview tied to a cart version and hash, but they cannot determine
+whether a human approved it. The competition contract permits an external MCP client to call preview and then
+place programmatically. Genie adds a stricter deterministic user-confirmation gate in its own orchestration path;
+that gate does not change the external MCP tool contract.
 
 ## Deployment (planned)
 Render web service (Singapore) to Neon PostgreSQL. MCP is stateless, so restarts lose no sessions.
@@ -99,3 +105,23 @@ Render web service (Singapore) to Neon PostgreSQL. MCP is stateless, so restarts
 - Own JWT auth: one token works everywhere, but no revocation or password reset.
 - Stateless MCP: simple and restart-safe, but no server-initiated messages.
 - One process: easy to deploy and explain; no independent scaling.
+# Phase 4 conversational agent
+
+`POST /api/genie/chat` authenticates the same bearer token used by REST and MCP. The API supplies that exact token
+to `MCPClient`, which connects to the app's Streamable HTTP `/mcp` endpoint. The Gemini adapter only proposes
+function calls; the bounded agent validates the allowlisted tool name and JSON Schema before execution. The fake
+provider implements the same provider-neutral contract for deterministic unit tests.
+
+Conversation rows are scoped to the authenticated user and hold bounded, ordered message records plus compact
+state for temporary constraints and an expiring order preview. The backend strips preview confirmation IDs and
+delivery addresses from provider history. `place_order` is not included in Gemini's function declarations. Order
+placement is a deterministic path: require a fresh preview, ask for an explicit later confirmation, re-read the
+cart, compare its contents, and invoke `place_order` exactly once.
+The MCP order service remains authoritative for confirmation expiry, high-value second confirmation, and order
+idempotency.
+
+Migration `0002` adds `genie_conversations` and `genie_messages`; downgrade removes those two tables. Configure
+`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` to enable the provider. In Render, `MCP_BASE_URL` can
+use the service's `RENDER_EXTERNAL_URL` automatically; local runs should set it to `http://localhost:8000/mcp`.
+Focused database-independent tests use the fake provider. Database integration tests require the dedicated local
+PostgreSQL database `twiggy_genie_test`; the harness refuses remote databases and does not run without that URL.

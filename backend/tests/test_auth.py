@@ -16,7 +16,7 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_dataset_is_seeded_with_original_ids():
+def test_dataset_is_seeded_with_original_ids(database):
     with new_session() as db:
         assert db.scalar(select(func.count()).select_from(Restaurant)) == 120
         assert db.scalar(select(func.count()).select_from(Dish)) == 3000
