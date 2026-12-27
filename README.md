@@ -30,7 +30,7 @@ flowchart LR
 |---|---|
 | GitHub | [windchime0805/twiggy-genie](https://github.com/windchime0805/twiggy-genie) |
 | Vercel frontend | Not deployed or verified |
-| Render health endpoint | Origin not present in this checkout; not contacted |
+| Render health endpoint | [`/healthz`](https://twiggy-genie-nzwe.onrender.com/healthz) returned `ok`; [`/readyz`](https://twiggy-genie-nzwe.onrender.com/readyz) returned `ok`, `dishes=0` |
 
 ## Local setup
 Needs Python 3.12 and PostgreSQL (or a Neon database).
@@ -262,11 +262,15 @@ reports `auth_required`: get a new token. There is no OAuth server.
 
 ## Deployment status
 
-`render.yaml` describes the existing Render service and its environment group. This checkout has not yet
-been verified against the deployed service, and no live frontend URL is available in this repository.
-Do not create or replace the attached Neon database, or run production migrations/seeding, as part of local setup.
-For the current release, Vercel deployment and public API routing remain pending the verified Render origin and
-authenticated Vercel access.
+`render.yaml` describes the existing Render service and its environment group. The provided backend origin
+`https://twiggy-genie-nzwe.onrender.com` returned healthy status, and its API schema includes auth, Genie,
+and cart routes. An unauthenticated Genie mode request correctly returned 401. The readiness check reached
+the configured database but reported `dishes=0`, so production restaurant search is not ready to demonstrate.
+
+Vercel settings: root directory `frontend`, install command `npm ci`, build command `npm run build`, and
+output directory `dist`. `frontend/vercel.json` proxies `/api/*` to the verified Render origin before applying
+the SPA fallback. The config is prepared but not deployed because Vercel authentication is unavailable.
+Do not seed or replace the attached Neon database as part of this release without explicit approval.
 
 ## Test logins
 Sign up with `POST /api/auth/signup` (email, password, address, city, diet, allergens, budget),

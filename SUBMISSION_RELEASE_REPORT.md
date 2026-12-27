@@ -1,6 +1,6 @@
 # Twiggy Genie — Submission Release Report
 
-**Verdict: BLOCKED for live submission links.** The GitHub release is published; Vercel is not deployed or verified.
+**Verdict: BLOCKED for live submission links.** The GitHub release is published; the Vercel proxy config is prepared, but Vercel is not deployed or verified.
 
 ## Published source
 
@@ -11,10 +11,10 @@
 
 ## Deployment status
 
-- **Vercel:** no deployment or production URL. This checkout has no Vercel project link, CLI, or authenticated Vercel session. The deployment also needs an API rewrite to the actual Render hostname.
-- **Render:** the repository identifies a Blueprint service name but contains no verified public origin. Health status was not checked; no guessed host was contacted. The public Render MCP endpoint was not called.
-- **Neon:** not contacted. No production database reads, migrations, writes, or ordering tests were performed.
-- **API routing and live frontend smoke:** not run because Vercel and the Render origin are not configured here.
+- **Vercel:** no deployment or production URL. This checkout has no Vercel project link, CLI, or authenticated Vercel session. `frontend/vercel.json` now rewrites `/api/*` to the user-provided Render origin before the SPA fallback; it has not been deployed.
+- **Render:** `https://twiggy-genie-nzwe.onrender.com/healthz` returned `ok`. `/readyz` returned `ok` and `dishes=0`; its database query completed, but the production catalogue is empty. The public OpenAPI schema includes auth, Genie, and cart routes; an unauthenticated `GET /api/genie/mode` correctly returned 401. The public Render MCP endpoint was not called.
+- **Neon:** no direct connection. The Render readiness route performed its read-only dish-count query; no data was written, no migration was run manually, and no production order was placed.
+- **Vercel API routing and live frontend smoke:** not run because Vercel authentication/project selection is unavailable. Restaurant search could not be exercised safely with an empty production catalogue.
 
 ## Local verification evidence
 
@@ -26,8 +26,8 @@
 
 ## Remaining submission requirements
 
-1. Supply the exact public Render origin from the Render dashboard so the Vercel API rewrite can target it.
-2. Authenticate Vercel in the deployment environment and confirm the intended Vercel project/account.
-3. Deploy the Vite frontend, verify `/healthz` and read-only auth/API routes, then record the actual Vercel URL and Render health result here and in the README.
+1. Authenticate Vercel in the deployment environment and confirm the intended Vercel project/account.
+2. Deploy the Vite frontend from root directory `frontend`; verify the actual Vercel URL, API rewrites, and refresh behavior.
+3. Populate the production catalogue only through its approved data-loading process, after explicit authorization, then repeat read-only restaurant search.
 
 Until those steps pass, the local demo is verified but the application does not have a working public Vercel submission link. Gemini compliance remains unverified.
