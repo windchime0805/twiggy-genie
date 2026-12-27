@@ -1,34 +1,52 @@
-# Twiggy Genie — Submission Release Report
+﻿# Twiggy Genie — Submission Release Report
 
-**Verdict: BLOCKED for live submission links.** The GitHub release is published; the Vercel proxy config is prepared, but Vercel is not deployed or verified.
+**Verdict: BLOCKED for full production verification.** The public frontend and backend routes are reachable, and the catalog seed is now additive. Live Gemini generation, authenticated commerce, and the production catalog remain unverified.
 
 ## Published source
 
 - Repository: https://github.com/windchime0805/twiggy-genie
 - Branch: `main`
-- Source release commit: `7f6fa33b7ef63d50c9b5cdcf99adb5920f5bd934`
-- Vercel proxy and Render verification commit: `c0894c1261594d4bfcb784a100d999feeafc33ec`
-- Both pushes succeeded with normal fast-forward updates; no force-push was used.
+- Application/seed revision checked: `a0f4f1008e5d98869abaa1e8fbfd5f5179b33eb3`
+- This report update is a following documentation commit.
 
-## Deployment status
+## Hosted deployment checks
 
-- **Vercel:** no deployment or production URL. This checkout has no Vercel project link, CLI, or authenticated Vercel session. `frontend/vercel.json` now rewrites `/api/*` to the user-provided Render origin before the SPA fallback; it has not been deployed.
-- **Render:** `https://twiggy-genie-nzwe.onrender.com/healthz` returned `ok`. `/readyz` returned `ok` and `dishes=0`; its database query completed, but the production catalogue is empty. The public OpenAPI schema includes auth, Genie, and cart routes; an unauthenticated `GET /api/genie/mode` correctly returned 401. The public Render MCP endpoint was not called.
-- **Neon:** no direct connection. The Render readiness route performed its read-only dish-count query; no data was written, no migration was run manually, and no production order was placed.
-- **Vercel API routing and live frontend smoke:** not run because Vercel authentication/project selection is unavailable. Restaurant search could not be exercised safely with an empty production catalogue.
+- **Vercel:** https://twiggy-genie-windchime0805.vercel.app/ returned HTTP 200. `/chat` returned the SPA. `/api/genie/mode` and `/api/restaurants` returned JSON 401 responses, confirming the `/api` rewrite reaches the backend. No authenticated session was available, and the deployed revision could not be confirmed.
+- **Render:** `/healthz` and `/readyz` returned HTTP 200. Readiness reported `dishes=0`. The deployed revision could not be confirmed.
+- **Authentication:** anonymous Genie mode and restaurant requests are rejected with 401. A valid user session was not available for authenticated endpoint verification.
+- **MCP and ordering:** no live authenticated tool calls or production order were made. Production ordering remains unverified.
 
-## Local verification evidence
+## Gemini
 
-- Backend: 103 passed, 0 failed, 0 skipped in the expanded local suite; focused demo/MCP/PostgreSQL tests 9/9 passed.
-- Frontend: 3 component tests passed; typecheck, lint, and production build passed.
-- Playwright: 1 local Edge end-to-end test passed, including one persisted disposable-database order and replay protection. Eight earlier debugging attempts failed on issues fixed before the passing run.
-- Production dependency audit (`npm audit --omit=dev`): 0 vulnerabilities. Full audit: 8 development dependency vulnerabilities (3 critical, 2 high, 3 moderate); non-breaking remediation was unavailable.
-- Gemini: not verified; zero provider requests because no key was configured. The local deterministic demo is labeled as such and is not claimed as Gemini.
+- The local process had no Gemini key, so model discovery stopped before an authenticated request.
+- No accessible model was verified and no live response was generated.
+- Render's authenticated provider mode and service Shell were not available through the current connection. No fallback was presented as live Gemini.
 
-## Remaining submission requirements
+## Production catalog
 
-1. Authenticate Vercel in the deployment environment and confirm the intended Vercel project/account.
-2. Deploy the Vite frontend from root directory `frontend`; verify the actual Vercel URL, API rewrites, and refresh behavior.
-3. Populate the production catalogue only through its approved data-loading process, after explicit authorization, then repeat read-only restaurant search.
+- Project data contains 120 unique restaurant IDs and 3,000 unique dish IDs.
+- Production readiness currently reports zero dishes; the production restaurant count is unknown.
+- `backend/scripts/seed.py` now inserts missing IDs only. Existing IDs are skipped and never updated. `python -m scripts.seed --plan` reports expected inserts, skipped IDs, and zero updates without writing.
+- The production database identity and schema could not be independently verified, so neither plan nor seed was run. No production data was changed.
 
-Until those steps pass, the local demo is verified but the application does not have a working public Vercel submission link. Gemini compliance remains unverified.
+## Test evidence
+
+- Backend focused tests: 23 passed.
+- Full backend suite: 30 passed; 75 database-backed tests errored because `TEST_DATABASE_URL` was not set. The test guard prevented schema access.
+- Frontend: typecheck and lint passed; 3 component tests passed; production build passed.
+- No production order or database write was performed.
+
+## Files in the seed change
+
+- `backend/scripts/seed.py`: insert-only seed and read-only plan.
+- `backend/tests/test_seed_unit.py`: verifies conflict handling does not update rows.
+- `README.md`: documents seed preview and verified public route status.
+
+The modified local `.env.example` and untracked nested checkout were excluded from commits.
+
+## Remaining blockers
+
+1. Run a Render Shell diagnostic using the service's configured environment to list `generateContent` models and make one direct backend-provider generation request without printing environment values.
+2. Confirm the intended production database identity and inspect `python -m scripts.seed --plan`; then verify catalog counts and menu retrieval before any seed write.
+3. Use an authenticated existing test account for read-only Genie mode and catalog checks. Full production chat writes conversation data, so it was not used under the no-production-write constraint.
+4. Configure `TEST_DATABASE_URL` to the isolated local `twiggy_genie_test` database to run database-backed backend tests.

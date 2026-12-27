@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP. India AI Open, Round 2.
 
-**Status: Phase 5 local interactive demo verified.** REST and MCP commerce tools remain available, with an authenticated Genie API and React client. Deterministic backend integration, frontend checks, and the local Edge browser flow pass. Real Gemini requests remain unverified because no API key is configured locally.
+**Status: Local demo verified; hosted frontend reachable.** REST and MCP commerce tools remain available, with an authenticated Genie API and React client. Deterministic backend integration, frontend checks, and the local Edge browser flow pass. Live Gemini generation and authenticated production commerce remain unverified.
 
 ## Project overview
 
@@ -29,7 +29,7 @@ flowchart LR
 | Submission link | Status |
 |---|---|
 | GitHub | [windchime0805/twiggy-genie](https://github.com/windchime0805/twiggy-genie) |
-| Vercel frontend | Not deployed or verified |
+| Vercel frontend | [twiggy-genie-windchime0805.vercel.app](https://twiggy-genie-windchime0805.vercel.app/) returns the app; `/api` requests reach Render |
 | Render health endpoint | [`/healthz`](https://twiggy-genie-nzwe.onrender.com/healthz) returned `ok`; [`/readyz`](https://twiggy-genie-nzwe.onrender.com/readyz) returned `ok`, `dishes=0` |
 
 ## Local setup
@@ -150,9 +150,8 @@ Each order status lasts `ORDER_STEP_SECONDS` (default 60).
 
 ## Conversational Genie
 
-Configure `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (the example uses
-`gemini-3.8-flash`) to enable the Gemini-backed assistant. Google currently lists Gemini 3.8 Flash as stable in its
-[model catalog](https://ai.google.dev/gemini-api/docs/models). The
+Configure `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` to enable the Gemini-backed assistant.
+Verify that the configured model is available to the key with Google's model-list API before relying on it. The
 agent calls the existing authenticated MCP server with the caller's bearer token and persists conversations by
 user. Set `GENIE_ENABLED=false` to disable chat. In Render, `MCP_BASE_URL` can be left empty; the app uses its
 `RENDER_EXTERNAL_URL` and `/mcp`. Locally, set `MCP_BASE_URL=http://localhost:8000/mcp`.
@@ -257,21 +256,23 @@ reports `auth_required`: get a new token. There is no OAuth server.
   loopback-only port 55432. A first backend suite attempt used placeholder local credentials and failed
   before the migration could connect; rerunning with the container's settings passed all 103 tests. The
   focused demo provider and local MCP/database integration tests passed 9/9.
-- Real Gemini remains unverified; no local API key was available, so no provider request was sent.
+- Real Gemini remains unverified in production; this environment had no process key, so no authenticated provider request was sent.
 - `npm audit --omit=dev` reports zero production dependency vulnerabilities; the full audit reports 8
   development dependency vulnerabilities. No Render deployment, production migration, or Neon access was performed.
 
 ## Deployment status
 
-`render.yaml` describes the existing Render service and its environment group. The provided backend origin
-`https://twiggy-genie-nzwe.onrender.com` returned healthy status, and its API schema includes auth, Genie,
-and cart routes. An unauthenticated Genie mode request correctly returned 401. The readiness check reached
-the configured database but reported `dishes=0`, so production restaurant search is not ready to demonstrate.
+`render.yaml` describes the existing Render service and its environment group. The backend origin
+`https://twiggy-genie-nzwe.onrender.com` returned HTTP 200 from `/healthz` and `/readyz`; readiness reported
+`dishes=0`. The API schema includes auth, Genie, and cart routes. Unauthenticated requests to Genie mode and
+restaurant search returned 401, as expected.
 
-Vercel settings: root directory `frontend`, install command `npm ci`, build command `npm run build`, and
-output directory `dist`. `frontend/vercel.json` proxies `/api/*` to the verified Render origin before applying
-the SPA fallback. The config is prepared but not deployed because Vercel authentication is unavailable.
-Do not seed or replace the attached Neon database as part of this release without explicit approval.
+The Vercel frontend at `https://twiggy-genie-windchime0805.vercel.app/` returned the app with HTTP 200; `/chat`
+also returned the SPA. `/api/genie/mode` and `/api/restaurants` returned JSON 401 responses, confirming that
+the `/api` rewrite reaches Render. The deployed Vercel and Render revisions could not be read from available
+public diagnostics. Authenticated Genie, menu retrieval, and ordering remain unverified. Production readiness
+reports an empty dish catalog; the additive seed's `--plan` mode must be run against the verified production
+database before seeding.
 
 ## Test logins
 Sign up with `POST /api/auth/signup` (email, password, address, city, diet, allergens, budget),
