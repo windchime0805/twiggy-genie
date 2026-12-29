@@ -13,7 +13,7 @@ Updated: 2026-12-29
 - No local `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, or `.env` file is configured in the current process/worktree.
 - Root `.env.example` contains placeholders. The unrelated nested checkout `twiggy-genie-github/` is untracked and excluded from changes.
 - `backend/scripts/seed.py` is the seed entry point. `python -m scripts.seed --plan` performs read-only ID checks; `python -m scripts.seed` inserts missing IDs only.
-- Readiness now returns both restaurant and dish counts in source. The deployed Render response has not yet confirmed this source revision.
+- Deployed readiness now returns both restaurant and dish counts, confirming the new readiness behavior is active; the exact Render commit ID remains unavailable.
 
 ## Requirements traceability
 
@@ -22,8 +22,8 @@ Updated: 2026-12-29
 | Hosted frontend | Vite app; `frontend/vercel.json` | Root and `/chat` return 200; served JS asset matches local build | VERIFIED WORKING | Deployment commit ID is not exposed |
 | Frontend API route | Vercel `/api/:path*` rewrite | Genie mode and restaurant routes return backend JSON 401 | VERIFIED WORKING | Authenticated production request |
 | Hosted backend | FastAPI on Render | `/healthz` and `/readyz` return 200 | VERIFIED WORKING | Confirm deployed revision |
-| Database readiness | SQLAlchemy/PostgreSQL; `/readyz` | Live readiness query succeeds; deployed response currently reports 0 dishes | PARTIAL | Verify intended Neon target and seed plan |
-| Competition catalog | 120 restaurants, 3,000 dishes in `data/` | Isolated DB counts 120/3,000; production count is 0 dishes and restaurant count is unknown | PARTIAL | Production plan, confirmed target, then approved seed |
+| Database readiness | SQLAlchemy/PostgreSQL; `/readyz` | Live readiness query succeeds; deployed response reports restaurants=0, dishes=0 | PARTIAL | Verify intended Neon target and seed plan |
+| Competition catalog | 120 restaurants, 3,000 dishes in `data/` | Isolated DB counts 120/3,000; production readiness reports 0/0 | PARTIAL | Production plan, confirmed target, then approved seed |
 | Seed safety | Insert-only `ON CONFLICT DO NOTHING`, `RETURNING`; `--plan` | Local plan: 0 insert, 120/3,000 skipped; repeat inserted 0, counts unchanged | VERIFIED WORKING LOCALLY | Run production plan after target verification |
 | Menu retrieval | Authenticated restaurant/menu routes | Local backend suite passes; no live authenticated production request | PARTIAL | Seed catalog and use authorized user session |
 | Authentication | Argon2 password hashing, JWT dependencies, ownership checks | Backend integration suite passes; anonymous hosted routes return 401 | PARTIAL | Valid production login/session verification |
@@ -43,7 +43,7 @@ Updated: 2026-12-29
 
 - Vercel: `https://twiggy-genie-windchime0805.vercel.app/`; `/` and `/chat` return 200. `/api/genie/mode` and `/api/restaurants` return 401 JSON when anonymous, confirming rewrite to Render.
 - The deployed Vercel JavaScript asset name matches the local production build artifact. This confirms artifact parity, not a Vercel commit ID.
-- Render: `https://twiggy-genie-nzwe.onrender.com/healthz` and `/readyz` return 200; prior deployed readiness reports `dishes=0`.
+- Render: `https://twiggy-genie-nzwe.onrender.com/healthz` and `/readyz` return 200; deployed readiness reports `restaurants=0`, `dishes=0`. The restaurant field confirms updated source behavior, but no exact commit ID is exposed.
 - No Render or Vercel deployment metadata endpoint/account connector is available, so deployed commit IDs are unverified.
 
 ## Production database gate

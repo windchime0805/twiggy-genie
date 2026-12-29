@@ -11,13 +11,13 @@
 ## Deployment
 
 - **Vercel:** https://twiggy-genie-windchime0805.vercel.app/ and `/chat` return HTTP 200. `/api/genie/mode` and `/api/restaurants` return JSON 401 responses, confirming API rewrites reach Render. The served JavaScript asset matches the local production build; no Vercel commit ID is exposed.
-- **Render:** `/healthz` and `/readyz` return HTTP 200. The last observed deployed readiness body reports `dishes=0`. No Render commit identifier is exposed.
+- **Render:** `/healthz` and `/readyz` return HTTP 200. Deployed readiness reports `restaurants=0`, `dishes=0`, and includes the new restaurant-count field, confirming that source behavior is deployed. No Render commit identifier is exposed.
 - **Authentication:** anonymous protected requests return 401. Valid-user production access was not exercised.
 
 ## Catalog
 
 - Dataset: 120 unique restaurant IDs and 3,000 unique dish IDs.
-- Production: dishes=0; restaurant count unknown.
+- Production readiness: restaurants=0, dishes=0.
 - The seed is insert-only and idempotent. A read-only plan reports candidates/skips; existing records are never updated or deleted.
 - Local isolated test DB: 120 restaurants/3,000 dishes; repeat seed inserted 0 rows; counts stayed unchanged.
 - No production connection is available locally and Render Free Shell is unavailable. No production plan or write was run.

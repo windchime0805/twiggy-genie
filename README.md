@@ -30,7 +30,7 @@ flowchart LR
 |---|---|
 | GitHub | [windchime0805/twiggy-genie](https://github.com/windchime0805/twiggy-genie) |
 | Vercel frontend | [twiggy-genie-windchime0805.vercel.app](https://twiggy-genie-windchime0805.vercel.app/) returns the app; `/api` requests reach Render |
-| Render health endpoint | [`/healthz`](https://twiggy-genie-nzwe.onrender.com/healthz) returned `ok`; [`/readyz`](https://twiggy-genie-nzwe.onrender.com/readyz) returned `ok`, `dishes=0` |
+| Render health endpoint | [`/healthz`](https://twiggy-genie-nzwe.onrender.com/healthz) returned `ok`; [`/readyz`](https://twiggy-genie-nzwe.onrender.com/readyz) returned `ok`, `restaurants=0`, `dishes=0` |
 
 ## Local setup
 Needs Python 3.12 and PostgreSQL (or a Neon database).
@@ -263,10 +263,10 @@ reports `auth_required`: get a new token. There is no OAuth server.
 ## Deployment status
 
 `render.yaml` describes the existing Render service and its environment group. The backend origin
-`https://twiggy-genie-nzwe.onrender.com` returned HTTP 200 from `/healthz` and `/readyz`; the deployed
-readiness response reported `dishes=0`. The API schema includes auth, Genie, and cart routes. Unauthenticated
-requests to Genie mode and restaurant search returned 401, as expected. Current source also reports the
-restaurant count from readiness; whether that source change is deployed is not confirmed.
+`https://twiggy-genie-nzwe.onrender.com` returned HTTP 200 from `/healthz` and `/readyz`; deployed readiness
+reports `restaurants=0` and `dishes=0`. The response includes the current source's restaurant count field,
+though Render does not expose an exact deployed commit ID. The API schema includes auth, Genie, and cart
+routes. Unauthenticated requests to Genie mode and restaurant search returned 401, as expected.
 
 The Vercel frontend at `https://twiggy-genie-windchime0805.vercel.app/` returned the app with HTTP 200; `/chat`
 also returned the SPA. `/api/genie/mode` and `/api/restaurants` returned JSON 401 responses, confirming that
