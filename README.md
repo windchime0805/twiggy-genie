@@ -263,9 +263,10 @@ reports `auth_required`: get a new token. There is no OAuth server.
 ## Deployment status
 
 `render.yaml` describes the existing Render service and its environment group. The backend origin
-`https://twiggy-genie-nzwe.onrender.com` returned HTTP 200 from `/healthz` and `/readyz`; readiness reported
-`dishes=0`. The API schema includes auth, Genie, and cart routes. Unauthenticated requests to Genie mode and
-restaurant search returned 401, as expected.
+`https://twiggy-genie-nzwe.onrender.com` returned HTTP 200 from `/healthz` and `/readyz`; the deployed
+readiness response reported `dishes=0`. The API schema includes auth, Genie, and cart routes. Unauthenticated
+requests to Genie mode and restaurant search returned 401, as expected. Current source also reports the
+restaurant count from readiness; whether that source change is deployed is not confirmed.
 
 The Vercel frontend at `https://twiggy-genie-windchime0805.vercel.app/` returned the app with HTTP 200; `/chat`
 also returned the SPA. `/api/genie/mode` and `/api/restaurants` returned JSON 401 responses, confirming that

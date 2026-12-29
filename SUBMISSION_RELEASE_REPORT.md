@@ -1,52 +1,43 @@
 ﻿# Twiggy Genie — Submission Release Report
 
-**Verdict: BLOCKED for full production verification.** The public frontend and backend routes are reachable, and the catalog seed is now additive. Live Gemini generation, authenticated commerce, and the production catalog remain unverified.
+**Verdict: BLOCKED for full production completion.** The public frontend and backend are reachable; the isolated backend suite and frontend checks pass. Production catalog target, authenticated commerce, and live Gemini generation remain unverified.
 
 ## Published source
 
 - Repository: https://github.com/windchime0805/twiggy-genie
 - Branch: `main`
-- Application/seed revision checked: `a0f4f1008e5d98869abaa1e8fbfd5f5179b33eb3`
-- This report update is a following documentation commit.
+- Last remotely confirmed commit before current completion changes: `eaa8b47b411074086f786d7d7392e63195d83527`
 
-## Hosted deployment checks
+## Deployment
 
-- **Vercel:** https://twiggy-genie-windchime0805.vercel.app/ returned HTTP 200. `/chat` returned the SPA. `/api/genie/mode` and `/api/restaurants` returned JSON 401 responses, confirming the `/api` rewrite reaches the backend. No authenticated session was available, and the deployed revision could not be confirmed.
-- **Render:** `/healthz` and `/readyz` returned HTTP 200. Readiness reported `dishes=0`. The deployed revision could not be confirmed.
-- **Authentication:** anonymous Genie mode and restaurant requests are rejected with 401. A valid user session was not available for authenticated endpoint verification.
-- **MCP and ordering:** no live authenticated tool calls or production order were made. Production ordering remains unverified.
+- **Vercel:** https://twiggy-genie-windchime0805.vercel.app/ and `/chat` return HTTP 200. `/api/genie/mode` and `/api/restaurants` return JSON 401 responses, confirming API rewrites reach Render. The served JavaScript asset matches the local production build; no Vercel commit ID is exposed.
+- **Render:** `/healthz` and `/readyz` return HTTP 200. The last observed deployed readiness body reports `dishes=0`. No Render commit identifier is exposed.
+- **Authentication:** anonymous protected requests return 401. Valid-user production access was not exercised.
 
-## Gemini
+## Catalog
 
-- The local process had no Gemini key, so model discovery stopped before an authenticated request.
-- No accessible model was verified and no live response was generated.
-- Render's authenticated provider mode and service Shell were not available through the current connection. No fallback was presented as live Gemini.
+- Dataset: 120 unique restaurant IDs and 3,000 unique dish IDs.
+- Production: dishes=0; restaurant count unknown.
+- The seed is insert-only and idempotent. A read-only plan reports candidates/skips; existing records are never updated or deleted.
+- Local isolated test DB: 120 restaurants/3,000 dishes; repeat seed inserted 0 rows; counts stayed unchanged.
+- No production connection is available locally and Render Free Shell is unavailable. No production plan or write was run.
 
-## Production catalog
+## Gemini and MCP
 
-- Project data contains 120 unique restaurant IDs and 3,000 unique dish IDs.
-- Production readiness currently reports zero dishes; the production restaurant count is unknown.
-- `backend/scripts/seed.py` now inserts missing IDs only. Existing IDs are skipped and never updated. `python -m scripts.seed --plan` reports expected inserts, skipped IDs, and zero updates without writing.
-- The production database identity and schema could not be independently verified, so neither plan nor seed was run. No production data was changed.
+- Provider implementation and SDK adapter tests pass locally.
+- Current process has no Gemini key; Render Free Shell is unavailable. No production model discovery or generation request was made.
+- Genie mode is authenticated; chat persists conversation data. No valid production user session was available and no production conversation was created.
+- MCP server/tools pass the local full backend suite; live authenticated MCP calls remain unverified.
 
-## Test evidence
+## Tests
 
-- Backend focused tests: 23 passed.
-- Full backend suite: 30 passed; 75 database-backed tests errored because `TEST_DATABASE_URL` was not set. The test guard prevented schema access.
-- Frontend: typecheck and lint passed; 3 component tests passed; production build passed.
-- No production order or database write was performed.
-
-## Files in the seed change
-
-- `backend/scripts/seed.py`: insert-only seed and read-only plan.
-- `backend/tests/test_seed_unit.py`: verifies conflict handling does not update rows.
-- `README.md`: documents seed preview and verified public route status.
-
-The modified local `.env.example` and untracked nested checkout were excluded from commits.
+- Backend: 107 passed against loopback-only `twiggy_genie_test`.
+- Frontend: typecheck, lint, 3 component tests, and production build passed.
+- No real production orders were placed.
 
 ## Remaining blockers
 
-1. Run a Render Shell diagnostic using the service's configured environment to list `generateContent` models and make one direct backend-provider generation request without printing environment values.
-2. Confirm the intended production database identity and inspect `python -m scripts.seed --plan`; then verify catalog counts and menu retrieval before any seed write.
-3. Use an authenticated existing test account for read-only Genie mode and catalog checks. Full production chat writes conversation data, so it was not used under the no-production-write constraint.
-4. Configure `TEST_DATABASE_URL` to the isolated local `twiggy_genie_test` database to run database-backed backend tests.
+1. Make the intended Neon target available through a trusted local environment, run `python -m scripts.seed --plan`, and confirm target/counts before any production seed.
+2. Provide a safe authorized path to verify model listing and actual Gemini generation without printing secrets.
+3. Use an authorized test account for live catalog/menu and MCP checks; do not place an order.
+4. Deployment revision IDs are not visible from the public endpoints.

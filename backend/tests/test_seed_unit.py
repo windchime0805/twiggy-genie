@@ -23,3 +23,4 @@ def test_catalog_seed_skips_existing_ids_without_updating_rows():
 
     assert "ON CONFLICT (id) DO NOTHING" in statement
     assert "DO UPDATE" not in statement
+    assert "RETURNING restaurants.id" in statement

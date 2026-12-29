@@ -40,8 +40,9 @@ def create_app() -> FastAPI:
     @app.get("/readyz")
     def readyz():
         with get_engine().connect() as conn:
+            restaurants = conn.execute(text("SELECT count(*) FROM restaurants")).scalar()
             dishes = conn.execute(text("SELECT count(*) FROM dishes")).scalar()
-        return {"status": "ok", "dishes": dishes}
+        return {"status": "ok", "restaurants": restaurants, "dishes": dishes}
 
     app.mount("/", mcp_app)  # last, so it serves exactly /mcp without a redirect
     return app

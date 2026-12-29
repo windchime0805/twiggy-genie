@@ -26,12 +26,14 @@ def existing_count(db, model, rows) -> int:
 
 
 def insert_missing_statement(model, rows):
-    return insert(model).values(rows).on_conflict_do_nothing(index_elements=["id"])
+    return (insert(model).values(rows)
+            .on_conflict_do_nothing(index_elements=["id"])
+            .returning(model.id))
 
 
 def insert_missing(db, model, rows) -> int:
     result = db.execute(insert_missing_statement(model, rows))
-    return result.rowcount or 0
+    return len(result.scalars().all())
 
 
 def load_catalog():
