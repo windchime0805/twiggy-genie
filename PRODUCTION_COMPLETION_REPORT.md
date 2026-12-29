@@ -23,7 +23,7 @@ Updated: 2026-12-29
 | Hosted backend | FastAPI/Render | `/healthz` and `/readyz` 200 after seeding | VERIFIED WORKING | Exact Render commit ID not exposed |
 | Intended Neon target | SQLAlchemy via ignored local config | Sanitized host/database matched user-confirmed target | VERIFIED | None for catalog seed |
 | Production catalog | Dataset has 120 restaurants/3,000 dishes | Seed inserted 120/3,000; totals now 120/3,000 | VERIFIED | Authenticated HTTP menu check |
-| Seed safety | `ON CONFLICT DO NOTHING RETURNING id`; `--plan` | Plan was 120/3,000 inserts, zero skips, zero updates; seed reported 120/3,000 inserted; no delete path | VERIFIED | No repeat production seed needed |
+| Seed safety | `ON CONFLICT DO NOTHING RETURNING id`; `--plan` | First run inserted 120/3,000; second run inserted 0/0; zero updates/deletes | VERIFIED | None |
 | Relationships | Dish FK to restaurant | 0 orphan dishes; exactly 25 dishes per restaurant | VERIFIED | None |
 | Menu retrieval | Catalog `get_menu` service | Read-only call against production DB returned 22 safe items for a transient profile | VERIFIED AT SERVICE LAYER | Authenticated HTTP route needs existing user session |
 | Authentication | Argon2/JWT and protected routes | Anonymous production routes return 401; full local suite passes | PARTIAL | Valid production user login not exercised |
@@ -51,7 +51,7 @@ Before write, the read-only plan against the user-confirmed target was:
 - Updates: 0.
 - Deletions: 0.
 
-The user explicitly confirmed the target and plan. The seed then reported 120 restaurants and 3,000 dishes inserted, with zero updates. Read-only verification returned 120 restaurants, 3,000 dishes, zero orphan dishes, and 25 dishes per restaurant. A service-level menu call returned 22 safe items. No real order or user record was created. No second production seed was run; isolated repeat verification showed zero inserts and unchanged 120/3,000 counts.
+The user explicitly confirmed the target and plan. The first seed run reported 120 restaurants and 3,000 dishes inserted, with zero updates. The user later explicitly requested another insert-only invocation; it reported 0 restaurants and 0 dishes inserted. Read-only verification after both runs returned 120 restaurants, 3,000 dishes, zero orphan dishes, and 25 dishes per restaurant. A service-level menu call returned 22 safe items. No real order or user record was created.
 
 ## Gemini status
 

@@ -15,7 +15,7 @@
 
 - Confirmed target: sanitized Neon host `ep-broad-tooth-bs41xwyw-pooler.c-7.ap-southeast-1.aws.neon.tech`, database `twiggy-genie`.
 - Approved plan: insert 120 restaurants and 3,000 dishes; skip 0; updates 0; deletions 0.
-- Seed result: inserted 120 restaurants and 3,000 dishes; updates 0.
+- Seed result: first run inserted 120 restaurants and 3,000 dishes; updates/deletions 0. The explicitly requested idempotency run inserted 0/0.
 - Verification: totals 120/3,000, zero orphan dishes, 25 dishes per restaurant. Read-only catalog service menu retrieval returned 22 safe items.
 - No production user or order was created. Authenticated HTTP menu retrieval remains unverified.
 
