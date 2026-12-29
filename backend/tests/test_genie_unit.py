@@ -3,7 +3,7 @@ import secrets
 from unittest.mock import Mock, patch
 
 import pytest
-from google.genai import types
+from google.genai import errors, types
 
 from app.agent.confirmation import (ConfirmationDecision, cart_matches_preview, classify_confirmation,
                                     model_preview, public_preview)
@@ -12,7 +12,7 @@ from app.agent.tool_registry import MODEL_VISIBLE_TOOLS, ToolArgumentError, to_l
 from app.config import Settings
 from app.main import configuration_diagnostics
 from app.mcp_client.client import MCPClientError, MCPToolSpec, resolve_mcp_endpoint
-from app.llm.base import LLMMessage, LLMToolDefinition
+from app.llm.base import LLMMessage, LLMProviderError, LLMToolDefinition
 from app.llm.gemini import GeminiProvider
 
 
@@ -132,10 +132,29 @@ def test_gemini_client_uses_bounded_http_retry_budget():
         GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash", timeout_seconds=60)
 
     http_options = client_factory.call_args.kwargs["http_options"]
-    assert http_options.timeout == 27_000
-    assert http_options.retry_options.attempts == 2
+    assert http_options.timeout == 18_000
+    assert http_options.retry_options.attempts == 3
     assert http_options.retry_options.initial_delay == 0.5
     assert http_options.retry_options.max_delay == 1.0
+    assert http_options.retry_options.exp_base == 2.0
+    assert 429 not in http_options.retry_options.http_status_codes
+    assert 503 in http_options.retry_options.http_status_codes
+
+
+def test_gemini_429_is_reported_as_quota_and_logged_without_error_body(caplog):
+    provider = GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash")
+    provider._client.models.generate_content = Mock(side_effect=errors.ClientError(
+        429, {"error": {"status": "RESOURCE_EXHAUSTED", "message": "private provider detail",
+                         "details": [{"reason": "RATE_LIMIT_EXCEEDED"}]}}))
+    try:
+        with pytest.raises(LLMProviderError) as caught:
+            asyncio.run(provider.complete(
+                system="system", messages=[LLMMessage(role="user", content="hello")], tools=[]))
+        assert caught.value.code == "provider_quota"
+        assert "http_status=429 provider_status=RESOURCE_EXHAUSTED reason=RATE_LIMIT_EXCEEDED" in caplog.text
+        assert "private provider detail" not in caplog.text
+    finally:
+        asyncio.run(provider.aclose())
 
 
 def test_config_diagnostics_report_only_boolean_statuses():

@@ -1,11 +1,14 @@
 """Google's current Gen AI SDK adapter with manual, bounded function calling."""
 import asyncio
 import json
+import logging
+import re
 from typing import Any
 
 from app.llm.base import LLMMessage, LLMProviderError, LLMResponse, LLMToolCall, LLMToolDefinition, LLMUsage
 
 MAX_OUTPUT_TOKENS = 512
+logger = logging.getLogger(__name__)
 
 
 class GeminiProvider:
@@ -22,11 +25,14 @@ class GeminiProvider:
         self._client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
-                timeout=max(1, int(timeout_seconds * 0.45)) * 1000,
+                timeout=max(1, int(timeout_seconds * 0.3)) * 1000,
                 retry_options=types.HttpRetryOptions(
-                    attempts=2,
+                    attempts=3,
                     initial_delay=0.5,
                     max_delay=1.0,
+                    exp_base=2.0,
+                    jitter=0.1,
+                    http_status_codes=[408, 500, 502, 503, 504, 529],
                 ),
             ),
         )
@@ -82,10 +88,25 @@ class GeminiProvider:
                 timeout=self.timeout_seconds,
             )
         except asyncio.TimeoutError as exc:
+            logger.warning("gemini_request_failed category=client_timeout")
             raise LLMProviderError("provider_timeout", "The language model took too long to respond.",
                                    retryable=True) from exc
         except errors.APIError as exc:
             code = getattr(exc, "code", None)
+            provider_status = getattr(exc, "status", None)
+            if not isinstance(provider_status, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", provider_status):
+                provider_status = "unknown"
+            safe_reason = "unspecified"
+            details = getattr(exc, "details", None)
+            error_details = details.get("error", {}).get("details", []) if isinstance(details, dict) else []
+            if isinstance(error_details, list):
+                for item in error_details:
+                    reason = item.get("reason") if isinstance(item, dict) else None
+                    if isinstance(reason, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason):
+                        safe_reason = reason
+                        break
+            logger.warning("gemini_request_failed http_status=%s provider_status=%s reason=%s",
+                           code if isinstance(code, int) else "unknown", provider_status, safe_reason)
             if code == 429:
                 raise LLMProviderError("provider_quota", "The language model is at its request limit.",
                                        retryable=True) from exc
@@ -97,6 +118,7 @@ class GeminiProvider:
             raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
                                    retryable=True) from exc
         except Exception as exc:
+            logger.warning("gemini_request_failed category=client_error error_type=%s", type(exc).__name__)
             raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
                                    retryable=True) from exc
 
