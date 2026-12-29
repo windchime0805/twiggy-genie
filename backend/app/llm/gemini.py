@@ -5,21 +5,36 @@ from typing import Any
 
 from app.llm.base import LLMMessage, LLMProviderError, LLMResponse, LLMToolCall, LLMToolDefinition, LLMUsage
 
+MAX_OUTPUT_TOKENS = 512
+
 
 class GeminiProvider:
-    def __init__(self, *, api_key: str, model: str, timeout_seconds: int = 30):
+    def __init__(self, *, api_key: str, model: str, timeout_seconds: int = 60):
         if not api_key:
             raise LLMProviderError("provider_not_configured", "GEMINI_API_KEY is not configured.")
         if not model:
             raise LLMProviderError("provider_not_configured", "GEMINI_MODEL is not configured.")
         from google import genai
+        from google.genai import types
 
-        self._client = genai.Client(api_key=api_key)
+        # The SDK defaults to five attempts for gateway errors. Keep transport
+        # timeout and retry behavior inside the app's single request budget.
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=max(1, int(timeout_seconds * 0.45)) * 1000,
+                retry_options=types.HttpRetryOptions(
+                    attempts=2,
+                    initial_delay=0.5,
+                    max_delay=1.0,
+                ),
+            ),
+        )
         self.model = model
         self.timeout_seconds = timeout_seconds
 
     async def aclose(self) -> None:
-        await self._client.aio.aclose()
+        await asyncio.to_thread(self._client.close)
 
     @staticmethod
     def _contents(messages: list[LLMMessage], types: Any) -> list[Any]:
@@ -53,11 +68,17 @@ class GeminiProvider:
             system_instruction=system,
             tools=[types.Tool(function_declarations=declarations)] if declarations else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+            max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         try:
             response = await asyncio.wait_for(
-                self._client.aio.models.generate_content(
-                    model=self.model, contents=self._contents(messages, types), config=config),
+                asyncio.to_thread(
+                    self._client.models.generate_content,
+                    model=self.model,
+                    contents=self._contents(messages, types),
+                    config=config,
+                ),
                 timeout=self.timeout_seconds,
             )
         except asyncio.TimeoutError as exc:
@@ -70,6 +91,9 @@ class GeminiProvider:
                                        retryable=True) from exc
             if code == 404:
                 raise LLMProviderError("model_unavailable", "The configured language model is unavailable.") from exc
+            if code in {408, 504}:
+                raise LLMProviderError("provider_timeout", "The language model gateway timed out.",
+                                       retryable=True) from exc
             raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
                                    retryable=True) from exc
         except Exception as exc:

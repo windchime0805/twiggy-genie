@@ -1,6 +1,6 @@
 import asyncio
 import secrets
-from unittest.mock import AsyncMock
+from unittest.mock import Mock, patch
 
 import pytest
 from google.genai import types
@@ -103,7 +103,7 @@ def test_gemini_adapter_parses_function_call_and_function_response_without_netwo
         usage_metadata=types.GenerateContentResponseUsageMetadata(
             prompt_token_count=11, candidates_token_count=7, total_token_count=18),
     )
-    provider._client.aio.models.generate_content = AsyncMock(return_value=response)
+    provider._client.models.generate_content = Mock(return_value=response)
     try:
         result = asyncio.run(provider.complete(
             system="system", messages=[LLMMessage(role="user", content="find biryani")],
@@ -117,7 +117,21 @@ def test_gemini_adapter_parses_function_call_and_function_response_without_netwo
         assert result.tool_calls[0].name == "search_restaurants"
         assert result.tool_calls[0].arguments == {"query": "biryani"}
         assert result.usage.total_tokens == 18
+        request_config = provider._client.models.generate_content.call_args.kwargs["config"]
+        assert request_config.max_output_tokens == 512
+        assert request_config.thinking_config.thinking_level == types.ThinkingLevel.LOW
         assert [item.role for item in contents] == ["model", "user"]
         assert contents[1].parts[0].function_response.name == "search_restaurants"
     finally:
         asyncio.run(provider.aclose())
+
+
+def test_gemini_client_uses_bounded_http_retry_budget():
+    with patch("google.genai.Client") as client_factory:
+        GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash", timeout_seconds=60)
+
+    http_options = client_factory.call_args.kwargs["http_options"]
+    assert http_options.timeout == 27_000
+    assert http_options.retry_options.attempts == 2
+    assert http_options.retry_options.initial_delay == 0.5
+    assert http_options.retry_options.max_delay == 1.0
