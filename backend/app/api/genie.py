@@ -14,6 +14,7 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.llm.base import UnavailableProvider
 from app.llm.demo import DemoLLMProvider
+from app.llm.fallback import FallbackLLMProvider
 from app.llm.factory import get_provider
 from app.llm.gemini import GeminiProvider
 from app.mcp_client.client import MCPClient, MCPClientError, resolve_mcp_endpoint
@@ -30,7 +31,7 @@ def provider_mode(_user: User = Depends(current_user)):
     provider = get_provider()
     if isinstance(provider, DemoLLMProvider):
         mode = "demo"
-    elif isinstance(provider, GeminiProvider):
+    elif isinstance(provider, (GeminiProvider, FallbackLLMProvider)):
         mode = "gemini"
     elif isinstance(provider, UnavailableProvider):
         mode = "unavailable"

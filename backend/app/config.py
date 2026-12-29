@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     demo_mode_enabled: bool = False
     gemini_api_key: SecretStr | None = None
     gemini_model: str = ""
+    gemini_fallback_cooldown_seconds: int = Field(default=60, ge=5, le=300)
     llm_timeout_seconds: int = Field(default=60, ge=1, le=120)
     genie_max_tool_calls: int = Field(default=8, ge=1, le=32)
     genie_max_iterations: int = Field(default=6, ge=1, le=20)

@@ -37,6 +37,7 @@ class LLMResponse(BaseModel):
     tool_calls: list[LLMToolCall] = Field(default_factory=list)
     usage: LLMUsage = Field(default_factory=LLMUsage)
     finish_reason: str | None = None
+    fallback_used: bool = False
 
 
 class LLMProvider(Protocol):

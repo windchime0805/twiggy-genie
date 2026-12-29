@@ -6,16 +6,20 @@ from urllib.parse import urlsplit
 from app.config import get_settings
 from app.llm.base import LLMProvider, UnavailableProvider
 from app.llm.demo import DemoLLMProvider
+from app.llm.fallback import FallbackLLMProvider
 from app.llm.gemini import GeminiProvider
 
 _provider_instances: list[LLMProvider] = []
 
 
 @lru_cache(maxsize=8)
-def _cached_provider(provider_name: str, api_key: str, model: str, timeout: int) -> LLMProvider:
+def _cached_provider(provider_name: str, api_key: str, model: str,
+                     timeout: int, cooldown: int) -> LLMProvider:
     if provider_name == "gemini":
         try:
-            provider = GeminiProvider(api_key=api_key, model=model, timeout_seconds=timeout)
+            provider = FallbackLLMProvider(
+                primary=GeminiProvider(api_key=api_key, model=model, timeout_seconds=timeout),
+                fallback=DemoLLMProvider(), cooldown_seconds=cooldown)
             _provider_instances.append(provider)
             return provider
         except Exception:
@@ -40,7 +44,8 @@ def get_provider() -> LLMProvider:
             "Local demo mode requires DEMO_MODE_ENABLED=true, a loopback MCP_BASE_URL, and a non-Render process.")
     key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
     return _cached_provider(provider_name, key,
-                            settings.gemini_model.strip(), settings.llm_timeout_seconds)
+                            settings.gemini_model.strip(), settings.llm_timeout_seconds,
+                            settings.gemini_fallback_cooldown_seconds)
 
 
 async def close_providers() -> None:

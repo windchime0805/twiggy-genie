@@ -338,6 +338,10 @@ class GenieAgent:
                     intent=_intent(actions[-1].tool) if actions else None, actions=actions,
                     recommendations=recommendations_from(tool_results), warnings=constraint_warnings,
                     usage=usage, tool_calls=tool_count)
+            if response.fallback_used:
+                warning = "Gemini is temporarily unavailable; deterministic fallback was used."
+                if warning not in constraint_warnings:
+                    constraint_warnings.append(warning)
             usage = _usage_add(usage, response.usage)
             if not response.tool_calls:
                 answer = (response.content or "I couldn't form a reliable answer from the available information.").strip()
