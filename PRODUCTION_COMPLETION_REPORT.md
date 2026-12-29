@@ -4,93 +4,82 @@ Updated: 2026-12-29
 
 ## Current verdict
 
-**BLOCKED for full production completion.** The hosted frontend and backend are reachable, and local backend/frontend verification passes. Production catalog target/plan, authenticated production user access, and live Gemini generation are not available from this environment.
+**PARTIAL: production catalog is populated and local suites pass.** Live authenticated HTTP menu access, valid-user authentication, Gemini model/generation, live MCP calls, and deployed commit IDs remain unverified.
 
 ## Repository and environment
 
 - Repository: `D:\Twiggy_genie`; branch: `main`.
-- Remote `main` was confirmed at `eaa8b47b411074086f786d7d7392e63195d83527` before the current focused source changes.
-- No local `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, or `.env` file is configured in the current process/worktree.
-- Root `.env.example` contains placeholders. The unrelated nested checkout `twiggy-genie-github/` is untracked and excluded from changes.
-- `backend/scripts/seed.py` is the seed entry point. `python -m scripts.seed --plan` performs read-only ID checks; `python -m scripts.seed` inserts missing IDs only.
-- Deployed readiness now returns both restaurant and dish counts, confirming the new readiness behavior is active; the exact Render commit ID remains unavailable.
+- Latest main at the start of this catalog operation: `a6121e9cd0e2d29a8a73b59d07ef726db2f3267f`.
+- Local `backend/.env` is ignored. Presence checks only: database URL and JWT secret configured; Gemini key configured; model unset. No values are recorded here.
+- Confirmed production DB target: `ep-broad-tooth-bs41xwyw-pooler.c-7.ap-southeast-1.aws.neon.tech` / `twiggy-genie`. The user confirmed this target and the read-only plan before the seed.
+- Root `.env.example` contains placeholders. The nested checkout `twiggy-genie-github/` remains untracked and untouched.
+- Seed entry point: `backend/scripts/seed.py`; read-only `python -m scripts.seed --plan`; insert-only execution `python -m scripts.seed`.
 
 ## Requirements traceability
 
 | Requirement | Implementation | Verification | Status | Remaining action |
 |---|---|---|---|---|
-| Hosted frontend | Vite app; `frontend/vercel.json` | Root and `/chat` return 200; served JS asset matches local build | VERIFIED WORKING | Deployment commit ID is not exposed |
-| Frontend API route | Vercel `/api/:path*` rewrite | Genie mode and restaurant routes return backend JSON 401 | VERIFIED WORKING | Authenticated production request |
-| Hosted backend | FastAPI on Render | `/healthz` and `/readyz` return 200 | VERIFIED WORKING | Confirm deployed revision |
-| Database readiness | SQLAlchemy/PostgreSQL; `/readyz` | Live readiness query succeeds; deployed response reports restaurants=0, dishes=0 | PARTIAL | Verify intended Neon target and seed plan |
-| Competition catalog | 120 restaurants, 3,000 dishes in `data/` | Isolated DB counts 120/3,000; production readiness reports 0/0 | PARTIAL | Production plan, confirmed target, then approved seed |
-| Seed safety | Insert-only `ON CONFLICT DO NOTHING`, `RETURNING`; `--plan` | Local plan: 0 insert, 120/3,000 skipped; repeat inserted 0, counts unchanged | VERIFIED WORKING LOCALLY | Run production plan after target verification |
-| Menu retrieval | Authenticated restaurant/menu routes | Local backend suite passes; no live authenticated production request | PARTIAL | Seed catalog and use authorized user session |
-| Authentication | Argon2 password hashing, JWT dependencies, ownership checks | Backend integration suite passes; anonymous hosted routes return 401 | PARTIAL | Valid production login/session verification |
-| Gemini provider | `google-genai`, env-driven `GeminiProvider`, manual bounded function calls | Unit adapter tests pass; no current local key or Render Shell | PARTIAL | Read-only authenticated provider/model/generation diagnostic |
-| Gemini model | `GEMINI_MODEL` environment setting | No model listed/authenticated in current environment | UNVERIFIED | Verify against key before configuring |
-| Deterministic fallback | Explicit local demo provider | Demo/provider tests pass; production does not silently fall back from Gemini | VERIFIED LOCALLY | No production demo mode expected |
-| Agent grounding | Allowlisted MCP tools, server-derived catalog/cart values, confirmation gate | Agent tests pass locally | VERIFIED LOCALLY | Production conversation/tool path |
-| MCP | Streamable HTTP server with authenticated tools | Full local backend suite passes | VERIFIED LOCALLY | Live authenticated tool listing/call |
-| Cart | Backend-owned cart service and authenticated routes | Local integration tests pass | VERIFIED LOCALLY | Production catalog/session verification |
-| Checkout/order | Preview plus deterministic confirmation gate | Local order/replay tests pass; no production order placed | VERIFIED LOCALLY | Live preview only, using authorized session |
-| Responsive UI | Responsive CSS and React app | Local production build passes; prior local mobile smoke is historical | PARTIAL | Current live mobile viewport check |
-| Error handling | Typed provider/MCP/commerce errors | Backend tests pass | VERIFIED LOCALLY | Production fault path not injected |
-| Secret handling | Environment-based config; `.gitignore`; placeholder example | Root example sanitized and committed in prior main | VERIFIED IN WORKTREE | Confirm previously exposed key was revoked |
-| Competition requirements | Dataset README and project docs | No separate official competition rule document found in repository | PARTIAL | Provide/inspect official rules if additional requirements exist |
+| Hosted frontend | React/Vite, Vercel rewrites | `/` and `/chat` 200; API routes reach Render; served JS asset matches local build | VERIFIED WORKING | Exact Vercel commit ID not exposed |
+| Hosted backend | FastAPI/Render | `/healthz` and `/readyz` 200 after seeding | VERIFIED WORKING | Exact Render commit ID not exposed |
+| Intended Neon target | SQLAlchemy via ignored local config | Sanitized host/database matched user-confirmed target | VERIFIED | None for catalog seed |
+| Production catalog | Dataset has 120 restaurants/3,000 dishes | Seed inserted 120/3,000; totals now 120/3,000 | VERIFIED | Authenticated HTTP menu check |
+| Seed safety | `ON CONFLICT DO NOTHING RETURNING id`; `--plan` | Plan was 120/3,000 inserts, zero skips, zero updates; seed reported 120/3,000 inserted; no delete path | VERIFIED | No repeat production seed needed |
+| Relationships | Dish FK to restaurant | 0 orphan dishes; exactly 25 dishes per restaurant | VERIFIED | None |
+| Menu retrieval | Catalog `get_menu` service | Read-only call against production DB returned 22 safe items for a transient profile | VERIFIED AT SERVICE LAYER | Authenticated HTTP route needs existing user session |
+| Authentication | Argon2/JWT and protected routes | Anonymous production routes return 401; full local suite passes | PARTIAL | Valid production user login not exercised |
+| Gemini provider | `google-genai`, env-driven provider | No model set; no model listing or generation performed | UNVERIFIED | Verify rotated key, then list/test accessible model |
+| Fallback | Explicit deterministic local demo | Provider/agent/fallback tests pass; Render does not silently use demo on Gemini error | VERIFIED LOCALLY | None |
+| Agent grounding | MCP allowlist, backend facts, confirmation gate | Local tests pass | VERIFIED LOCALLY | Production authenticated conversation/tool flow |
+| MCP | Streamable HTTP server and client | Full backend suite passes locally | VERIFIED LOCALLY | Live authenticated protocol call |
+| Cart and checkout | Backend cart, preview, confirmation gate | Local integration/replay tests pass; no production order placed | VERIFIED LOCALLY | Authorized live preview if desired |
+| Responsive UI | React/CSS | Frontend tests/build pass; previous local mobile smoke is historical | PARTIAL | Current live viewport check |
+| Secret handling | Ignored `.env`, placeholder `.env.example` | Tracked-file secret-pattern scan found zero matches | VERIFIED IN WORKTREE | Confirm previously exposed Gemini key was revoked |
+| Competition requirements | Dataset README and repository docs | No separate official rule document found in repo | PARTIAL | Supply rules if there are additional mandatory requirements |
 
 ## Deployment evidence
 
-- Vercel: `https://twiggy-genie-windchime0805.vercel.app/`; `/` and `/chat` return 200. `/api/genie/mode` and `/api/restaurants` return 401 JSON when anonymous, confirming rewrite to Render.
-- The deployed Vercel JavaScript asset name matches the local production build artifact. This confirms artifact parity, not a Vercel commit ID.
-- Render: `https://twiggy-genie-nzwe.onrender.com/healthz` and `/readyz` return 200; deployed readiness reports `restaurants=0`, `dishes=0`. The restaurant field confirms updated source behavior, but no exact commit ID is exposed.
-- No Render or Vercel deployment metadata endpoint/account connector is available, so deployed commit IDs are unverified.
+- Vercel: `https://twiggy-genie-windchime0805.vercel.app/`; root and `/chat` return 200. `/api/genie/mode` and `/api/restaurants` return 401 when anonymous, confirming rewrites reach Render. The JavaScript asset matches the local production build.
+- Render: `https://twiggy-genie-nzwe.onrender.com/healthz` and `/readyz` return 200. Current readiness reports `restaurants=120`, `dishes=3000`.
+- The new readiness response confirms the current source behavior is deployed, but neither public service exposes an exact Git SHA.
 
-## Production database gate
+## Production catalog execution
 
-No production URL is available locally and Render Free Shell is unavailable. Therefore no production database target or read-only plan was inspected and no production write was made. The dataset has 120 unique restaurant IDs and 3,000 unique dish IDs; actual production inserts/skips are unknown. The source seed performs no updates or deletions.
+Before write, the read-only plan against the user-confirmed target was:
 
-To unblock, make the intended Neon `DATABASE_URL` available in a trusted local process or ignored `backend/.env` (do not paste it). Then run from `backend/`:
+- Restaurants: insert 120, skip 0.
+- Dishes: insert 3,000, skip 0.
+- Updates: 0.
+- Deletions: 0.
 
-```powershell
-$env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-python -c "from app.config import get_settings; from sqlalchemy.engine import make_url; u=make_url(get_settings().sqlalchemy_url); print(f'database_host={u.host} database_name={u.database}')"
-python -m scripts.seed --plan
-```
+The user explicitly confirmed the target and plan. The seed then reported 120 restaurants and 3,000 dishes inserted, with zero updates. Read-only verification returned 120 restaurants, 3,000 dishes, zero orphan dishes, and 25 dishes per restaurant. A service-level menu call returned 22 safe items. No real order or user record was created. No second production seed was run; isolated repeat verification showed zero inserts and unchanged 120/3,000 counts.
 
-Confirm locally that the host/name identify the intended Neon project and that the counts are acceptable. Production seeding remains gated on that confirmation.
+## Gemini status
 
-## Gemini gate
-
-The backend provider factory selects Gemini only when `LLM_PROVIDER=gemini`, a key is present, and `GEMINI_MODEL` is configured. The demo provider is explicit and local-only; a Gemini failure does not silently fall back. Current local process has no key. Render Free Shell is unavailable. `/api/genie/mode` is protected and requires a valid user session; `/api/genie/chat` persists conversation messages. No generation request was made.
-
-A safe direct `GeminiProvider.complete()` check can run locally only if an explicitly configured local key is made available, or in an authorized authenticated application flow. Do not print the key. If using the application, a chat test persists a conversation and needs explicit authorization.
+The local settings report a Gemini key is configured, but no model is configured. The value was never displayed or logged. No authenticated model listing or generation request was made in this catalog step. The provider factory selects Gemini only when configured; the deterministic demo is explicit/local-only and is not an automatic fallback from Gemini failures. The authenticated HTTP chat route persists conversation messages; no production chat was created.
 
 ## Tests
 
-| Category | Passed | Failed | Blocked | Evidence |
-|---|---:|---:|---:|---|
-| Full backend | 107 | 0 | 0 | `pytest -p no:cacheprovider -q --tb=short tests` against verified loopback `twiggy_genie_test` |
-| Seed idempotency | 1 check | 0 | 0 | Local plan 0 inserts/120+3,000 skips; repeat inserted 0; counts unchanged |
-| Frontend typecheck | 1 | 0 | 0 | `npm run typecheck` |
-| Frontend lint | 1 | 0 | 0 | `npm run lint` |
-| Frontend tests | 3 | 0 | 0 | `npm test` |
-| Frontend production build | 1 | 0 | 0 | `npm run build` |
-| Live production Gemini | 0 | 0 | 1 | Blocked by unavailable local key/Render Shell/authenticated session |
-| Live production catalog/menu | 0 | 0 | 1 | Blocked by unavailable target and 0 dishes |
+| Category | Result |
+|---|---|
+| Full backend suite | 107 passed against verified loopback-only `twiggy_genie_test` |
+| Seed plan/idempotency | Local: 0 inserts, skips 120/3,000; repeat inserted 0; counts unchanged |
+| Frontend typecheck | Passed |
+| Frontend lint | Passed |
+| Frontend component tests | 3 passed |
+| Frontend production build | Passed |
+| Production menu service | 22 safe items returned; authenticated HTTP endpoint not tested |
+| Production order | None placed |
 
-The local backend test database was verified as loopback-only `twiggy_genie_test`; no production database was used. No real production orders were placed.
+## Remaining blockers
 
-## Remaining blockers and readiness
+1. Use an authorized existing production account to verify authenticated restaurant/menu retrieval. No token or credentials should be pasted into chat.
+2. Verify the rotated Gemini key with model listing and a real generation, then configure the verified `GEMINI_MODEL`. Render Free Shell is unavailable; the authenticated application chat persists messages and requires authorization.
+3. Live authenticated MCP/cart/checkout checks remain unavailable without an authorized session; no order should be placed.
+4. Exact Render/Vercel deployed commit IDs are not exposed by the public endpoints.
 
-1. **Production catalog:** provide local secure access to the intended Neon target; inspect the read-only plan and confirm target/counts before seeding.
-2. **Gemini:** provide an authorized path for a direct provider diagnostic or a disposable authenticated app chat. The latter persists a conversation and requires authorization.
-3. **Production auth/MCP/order preview:** use an authorized existing account; no token or credentials should be shared in chat. Do not place an order.
-4. **Deployment revision:** Render/Vercel public endpoints do not expose the deployed Git commit.
-
-- Local implementation readiness: **PASS**, with the focused seed/readiness fixes covered by the full backend suite.
-- Automated test readiness: **PASS** for backend and frontend suites run here.
-- Production deployment readiness: **PARTIAL**; endpoints reachable, revisions/catalog/authenticated flow unverified.
+- Local implementation readiness: **PASS**.
+- Automated test readiness: **PASS**.
+- Production deployment: **PARTIAL**; endpoints and catalog readiness pass, exact deployment SHA and authenticated flows unverified.
 - Live AI readiness: **UNVERIFIED**.
 - MCP production readiness: **UNVERIFIED**.
-- Competition demo readiness: **BLOCKED** until production catalog, authentication, and live Gemini are verified.
+- Competition demo readiness: **PARTIAL**; catalog is populated, but authenticated app and live Gemini evidence remain.
