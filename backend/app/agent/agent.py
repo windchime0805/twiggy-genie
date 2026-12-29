@@ -68,7 +68,10 @@ def _usage_add(current: LLMUsage, new: LLMUsage) -> LLMUsage:
 
 
 def _serialized_call(call) -> dict:
-    return {"id": call.id, "name": call.name, "arguments": call.arguments}
+    serialized = {"id": call.id, "name": call.name, "arguments": call.arguments}
+    if call.thought_signature:
+        serialized["thought_signature"] = call.thought_signature
+    return serialized
 
 
 def _messages_for_profile(profile, state: dict) -> str:

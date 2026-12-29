@@ -59,7 +59,7 @@ def test_retryable_gemini_failures_use_deterministic_fallback_and_recover(code):
 
 @pytest.mark.parametrize("prompt,expected", [
     ("Find vegetarian paneer dishes under Rs. 300", {"query": "paneer", "max_price": 300, "diet": "veg"}),
-    ("Find vegetarian biryani under Rs. 300 per dish", {"cuisine": "Biryani", "max_price": 300, "diet": "veg"}),
+    ("Find vegetarian biryani under Rs. 300 per dish", {"query": "biryani", "max_price": 300, "diet": "veg"}),
 ])
 def test_fallback_search_constraints_cover_paneer_biryani_and_vegetarian(prompt, expected):
     provider = DemoLLMProvider()

@@ -7,12 +7,13 @@ from google.genai import errors, types
 
 from app.agent.confirmation import (ConfirmationDecision, cart_matches_preview, classify_confirmation,
                                     model_preview, public_preview)
+from app.agent.agent import _serialized_call
 from app.agent.constraints import ConstraintState, apply_constraints, extract_constraints
 from app.agent.tool_registry import MODEL_VISIBLE_TOOLS, ToolArgumentError, to_llm_tools, validate_tool_arguments
 from app.config import Settings
 from app.main import configuration_diagnostics
 from app.mcp_client.client import MCPClientError, MCPToolSpec, resolve_mcp_endpoint
-from app.llm.base import LLMMessage, LLMProviderError, LLMToolDefinition
+from app.llm.base import LLMMessage, LLMProviderError, LLMToolCall, LLMToolDefinition
 from app.llm.gemini import GeminiProvider
 
 
@@ -96,7 +97,8 @@ def test_gemini_adapter_parses_function_call_and_function_response_without_netwo
     provider = GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash")
     candidate = types.Candidate(
         content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(
-            id="call-1", name="search_restaurants", args={"query": "biryani"}))]),
+            id="call-1", name="search_restaurants", args={"query": "biryani"}),
+            thought_signature=b"opaque-test-signature")]),
         finish_reason="STOP",
     )
     response = types.GenerateContentResponse(
@@ -117,12 +119,15 @@ def test_gemini_adapter_parses_function_call_and_function_response_without_netwo
         ], types)
         assert result.tool_calls[0].name == "search_restaurants"
         assert result.tool_calls[0].arguments == {"query": "biryani"}
+        assert result.tool_calls[0].thought_signature == "b3BhcXVlLXRlc3Qtc2lnbmF0dXJl"
         assert result.usage.total_tokens == 18
         request_config = provider._client.models.generate_content.call_args.kwargs["config"]
         assert request_config.max_output_tokens == 512
         assert request_config.thinking_config.thinking_level == types.ThinkingLevel.LOW
         assert [item.role for item in contents] == ["model", "user"]
+        assert contents[0].parts[0].thought_signature == b"opaque-test-signature"
         assert contents[1].parts[0].function_response.name == "search_restaurants"
+        assert contents[1].parts[0].function_response.id == "call-1"
     finally:
         asyncio.run(provider.aclose())
 
@@ -141,6 +146,24 @@ def test_gemini_client_uses_bounded_http_retry_budget():
     assert 503 in http_options.retry_options.http_status_codes
 
 
+def test_gemini_function_response_omits_synthetic_call_id():
+    from google.genai import types
+
+    contents = GeminiProvider._contents([
+        LLMMessage(role="tool", tool_name="search_restaurants", tool_call_id="gemini-call-0",
+                   content='{"is_error": false, "result": {}}'),
+    ], types)
+
+    assert contents[0].parts[0].function_response.id is None
+
+
+def test_gemini_thought_signature_is_preserved_in_persisted_tool_call():
+    call = LLMToolCall(id="call-1", name="search_restaurants", arguments={"query": "paneer"},
+                       thought_signature="b3BhcXVlLXRlc3Qtc2lnbmF0dXJl")
+
+    assert _serialized_call(call)["thought_signature"] == call.thought_signature
+
+
 def test_gemini_429_is_reported_as_quota_and_logged_without_error_body(caplog):
     provider = GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash")
     provider._client.models.generate_content = Mock(side_effect=errors.ClientError(
@@ -153,6 +176,21 @@ def test_gemini_429_is_reported_as_quota_and_logged_without_error_body(caplog):
         assert caught.value.code == "provider_quota"
         assert "http_status=429 provider_status=RESOURCE_EXHAUSTED reason=RATE_LIMIT_EXCEEDED" in caplog.text
         assert "private provider detail" not in caplog.text
+    finally:
+        asyncio.run(provider.aclose())
+
+
+def test_gemini_bad_request_is_not_classified_as_retryable_fallback_error():
+    provider = GeminiProvider(api_key="local-test-only", model="gemini-3.8-flash")
+    provider._client.models.generate_content = Mock(side_effect=errors.ClientError(
+        400, {"error": {"status": "INVALID_ARGUMENT", "message": "private detail"}}))
+    try:
+        with pytest.raises(LLMProviderError) as caught:
+            asyncio.run(provider.complete(
+                system="system", messages=[LLMMessage(role="user", content="hello")], tools=[]))
+        assert caught.value.code == "provider_rejected"
+        assert caught.value.retryable is False
+        assert "private detail" not in str(caught.value)
     finally:
         asyncio.run(provider.aclose())
 

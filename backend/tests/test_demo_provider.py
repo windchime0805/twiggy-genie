@@ -22,7 +22,7 @@ def test_affordable_cuisine_search_uses_actual_tool_and_profile_budget():
     result = complete([LLMMessage(role="user", content="Find affordable biryani")], [SEARCH_TOOL])
     assert len(result.tool_calls) == 1
     assert result.tool_calls[0].name == "search_restaurants"
-    assert result.tool_calls[0].arguments == {"cuisine": "Biryani", "max_price": 500}
+    assert result.tool_calls[0].arguments == {"query": "biryani", "max_price": 500}
 
 
 def test_vegetarian_restaurants_suggestion_routes_to_real_catalogue_search():

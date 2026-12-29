@@ -8,6 +8,8 @@ class LLMToolCall(BaseModel):
     id: str
     name: str
     arguments: dict = Field(default_factory=dict)
+    # Opaque Gemini continuation state, base64 encoded for JSON persistence.
+    thought_signature: str | None = None
 
 
 class LLMToolDefinition(BaseModel):

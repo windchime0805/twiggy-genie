@@ -10,7 +10,7 @@ from typing import Any
 from app.llm.base import LLMMessage, LLMResponse, LLMToolCall, LLMToolDefinition
 
 CUISINES = ("south indian", "north indian", "street food", "healthy", "seafood", "desserts",
-            "biryani", "chinese")
+            "chinese")
 TOOL_NAMES = frozenset({"search_restaurants", "get_menu", "add_to_cart", "view_cart",
                         "preview_order", "track_order", "cancel_order"})
 
@@ -169,13 +169,12 @@ class DemoLLMProvider:
 
         if re.search(r"\b(search|find|recommend|suggest|restaurants?|food|cuisine|biryani|paneer|dosa|pizza|noodles)\b", lower):
             arguments: dict[str, Any] = {}
+            query = cls._dish_query(lower)
             cuisine = next((item for item in CUISINES if item in lower), None)
-            if cuisine:
+            if query:
+                arguments["query"] = query
+            elif cuisine:
                 arguments["cuisine"] = " ".join(word.capitalize() for word in cuisine.split())
-            else:
-                query = cls._dish_query(lower)
-                if query:
-                    arguments["query"] = query
             budget = re.search(r"\b(?:under|below|up to|at most|less than|within)\s+(?:\u20b9\s*|rs\.?\s*|rupees?\s*)?(\d{2,6})\b", lower)
             if budget:
                 arguments["max_price"] = int(budget.group(1))

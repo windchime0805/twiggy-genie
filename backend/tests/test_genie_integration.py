@@ -4,14 +4,70 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import pytest
 from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.database import new_session
-from app.llm.base import LLMResponse, LLMToolCall
+from app.llm.base import LLMProviderError, LLMResponse, LLMToolCall
+from app.llm.demo import DemoLLMProvider
 from app.llm.fake import FakeLLMProvider
+from app.llm.fallback import FallbackLLMProvider
 from app.mcp_client.client import MCPClient
-from app.models import GenieConversation, GenieMessage, Order
+from app.models import Dish, GenieConversation, GenieMessage, Order, Restaurant
+
+
+class QuotaLimitedProvider:
+    async def complete(self, *, system, messages, tools):
+        raise LLMProviderError("provider_quota", "quota", retryable=True)
+
+
+@pytest.mark.parametrize("message", [
+    "Find vegetarian paneer dishes under Rs. 300 per dish",
+    "Find vegetarian biryani under Rs. 300 per dish",
+])
+def test_deterministic_fallback_uses_authenticated_mcp_and_catalogue_data(live_url, monkeypatch, message):
+    """Fallback still traverses user-authenticated MCP and returns only DB records."""
+    monkeypatch.setenv("MCP_BASE_URL", f"{live_url}/mcp")
+    get_settings.cache_clear()
+    provider = FallbackLLMProvider(QuotaLimitedProvider(), DemoLLMProvider(), cooldown_seconds=60)
+    monkeypatch.setattr("app.api.genie.get_provider", lambda: provider)
+    try:
+        with httpx.Client(base_url=live_url, timeout=20) as client:
+            profile = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
+            token = client.post("/api/eval/token", json=profile).json()["token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            conversation = client.post("/api/genie/conversations", headers=headers)
+            assert conversation.status_code == 201
+            result = client.post("/api/genie/chat", headers=headers, json={
+                "conversation_id": conversation.json()["id"],
+                "message": message,
+            })
+
+        assert result.status_code == 200
+        payload = result.json()
+        assert any("deterministic fallback was used" in warning.lower()
+                   for warning in payload["warnings"])
+        assert any(action["tool"] == "search_restaurants" and action["status"] == "success"
+                   for action in payload["actions"])
+        restaurants = payload["recommendations"]
+        assert restaurants
+        restaurant_ids = {item["restaurant_id"] for item in restaurants}
+        dishes = [dish for item in restaurants for dish in item.get("top_dishes", [])]
+        assert dishes
+        with new_session() as db:
+            verified_restaurants = set(db.scalars(select(Restaurant.id).where(
+                Restaurant.id.in_(restaurant_ids))).all())
+            dish_ids = {dish["dish_id"] for dish in dishes}
+            verified_dishes = {dish.id: dish for dish in db.scalars(select(Dish).where(
+                Dish.id.in_(dish_ids))).all()}
+        assert verified_restaurants == restaurant_ids
+        assert set(verified_dishes) == dish_ids
+        assert all(verified_dishes[dish["dish_id"]].veg_type == "veg"
+                   and verified_dishes[dish["dish_id"]].price <= 300
+                   and verified_dishes[dish["dish_id"]].price == dish["price"] for dish in dishes)
+    finally:
+        get_settings.cache_clear()
 
 
 def test_genie_http_uses_real_mcp_and_persists_confirmation_flow(live_url, monkeypatch):

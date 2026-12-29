@@ -1,5 +1,6 @@
 """Google's current Gen AI SDK adapter with manual, bounded function calling."""
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -50,14 +51,21 @@ class GeminiProvider:
             if message.content:
                 parts.append(types.Part.from_text(text=message.content))
             for call in message.tool_calls:
+                thought_signature = (base64.b64decode(call.thought_signature)
+                                     if call.thought_signature else None)
                 parts.append(types.Part(function_call=types.FunctionCall(
-                    id=call.id, name=call.name, args=call.arguments)))
+                    id=call.id, name=call.name, args=call.arguments),
+                    thought_signature=thought_signature))
             if message.role == "tool":
                 try:
                     payload = json.loads(message.content)
                 except (TypeError, json.JSONDecodeError):
                     payload = {"text": message.content}
-                parts = [types.Part.from_function_response(name=message.tool_name or "unknown", response=payload)]
+                response_id = message.tool_call_id
+                if response_id and response_id.startswith("gemini-call-"):
+                    response_id = None
+                parts = [types.Part.from_function_response(
+                    name=message.tool_name or "unknown", response=payload, id=response_id)]
             contents.append(types.Content(role="model" if message.role == "assistant" else "user", parts=parts))
         return contents
 
@@ -115,8 +123,10 @@ class GeminiProvider:
             if code in {408, 504}:
                 raise LLMProviderError("provider_timeout", "The language model gateway timed out.",
                                        retryable=True) from exc
-            raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
-                                   retryable=True) from exc
+            if code in {500, 502, 503, 529}:
+                raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
+                                       retryable=True) from exc
+            raise LLMProviderError("provider_rejected", "The language model rejected the request.") from exc
         except Exception as exc:
             logger.warning("gemini_request_failed category=client_error error_type=%s", type(exc).__name__)
             raise LLMProviderError("provider_unavailable", "The language model is temporarily unavailable.",
@@ -137,9 +147,12 @@ class GeminiProvider:
                 args = getattr(function_call, "args", None) or {}
                 if not isinstance(args, dict):
                     raise LLMProviderError("malformed_response", "The language model returned invalid tool arguments.")
+                thought_signature = getattr(part, "thought_signature", None)
                 calls.append(LLMToolCall(
                     id=getattr(function_call, "id", None) or f"gemini-call-{index}",
-                    name=getattr(function_call, "name", ""), arguments=args))
+                    name=getattr(function_call, "name", ""), arguments=args,
+                    thought_signature=(base64.b64encode(thought_signature).decode("ascii")
+                                       if isinstance(thought_signature, bytes) else None)))
         usage_meta = getattr(response, "usage_metadata", None)
         usage = LLMUsage(
             input_tokens=getattr(usage_meta, "prompt_token_count", None),
