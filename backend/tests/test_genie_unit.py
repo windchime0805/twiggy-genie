@@ -10,6 +10,7 @@ from app.agent.confirmation import (ConfirmationDecision, cart_matches_preview, 
 from app.agent.constraints import ConstraintState, apply_constraints, extract_constraints
 from app.agent.tool_registry import MODEL_VISIBLE_TOOLS, ToolArgumentError, to_llm_tools, validate_tool_arguments
 from app.config import Settings
+from app.main import configuration_diagnostics
 from app.mcp_client.client import MCPClientError, MCPToolSpec, resolve_mcp_endpoint
 from app.llm.base import LLMMessage, LLMToolDefinition
 from app.llm.gemini import GeminiProvider
@@ -135,3 +136,55 @@ def test_gemini_client_uses_bounded_http_retry_budget():
     assert http_options.retry_options.attempts == 2
     assert http_options.retry_options.initial_delay == 0.5
     assert http_options.retry_options.max_delay == 1.0
+
+
+def test_config_diagnostics_report_only_boolean_statuses():
+    settings = Settings(
+        database_url="postgresql://unused",
+        jwt_secret="x" * 32,
+        llm_provider="",
+        gemini_api_key=None,
+        gemini_model="",
+    )
+
+    status = configuration_diagnostics(settings)
+
+    assert status["genie_enabled"] is True
+    assert status["llm_provider_set"] is False
+    assert status["gemini_api_key_present"] is False
+    assert status["gemini_model_present"] is False
+    assert status["provider_configured"] is False
+    assert status["genie_ready"] is False
+    assert all(type(value) is bool for value in status.values())
+
+
+def test_config_diagnostics_recognize_complete_gemini_configuration():
+    settings = Settings(
+        database_url="postgresql://unused",
+        jwt_secret="x" * 32,
+        llm_provider="gemini",
+        gemini_api_key="diagnostic-test-key",
+        gemini_model="gemini-3.8-flash",
+    )
+
+    status = configuration_diagnostics(settings)
+
+    assert status["gemini_provider_selected"] is True
+    assert status["gemini_api_key_present"] is True
+    assert status["gemini_model_present"] is True
+    assert status["provider_configured"] is True
+    assert status["genie_ready"] is True
+    assert all(type(value) is bool for value in status.values())
+
+
+def test_configz_route_is_uncached_and_boolean_only():
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    with TestClient(create_app()) as client:
+        response = client.get("/api/configz")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert all(type(value) is bool for value in response.json().values())
