@@ -54,7 +54,8 @@ def _budget(text: str) -> tuple[int, BudgetScope] | None:
     elif re.search(r"\b(per (?:dish|item)|each dish|each item|single dish)\b", scope_text):
         scope = "per_item"
     else:
-        scope = "ambiguous"
+        # Dish budgets apply per item unless the user specifies an order total.
+        scope = "per_item"
     return amount, scope
 
 

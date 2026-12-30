@@ -81,7 +81,8 @@ def get_conversation(conversation_id: uuid.UUID, user: User = Depends(current_us
         .order_by(GenieMessage.sequence.desc()).limit(100)).all()
     return GenieConversationDetail(**_summary(row).model_dump(), messages=[
         GeniePublicMessage(role=message.role, content=message.content, created_at=message.created_at)
-        for message in reversed(messages)])
+        for message in reversed(messages)
+        if message.role == "user" or message.content.strip()])
 
 
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

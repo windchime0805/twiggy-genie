@@ -14,8 +14,13 @@ from app.config import Settings
 
 
 class MemorySession:
+    latest_assistant = None
+
     def commit(self):
         pass
+
+    def scalar(self, _statement):
+        return self.latest_assistant
 
 
 class FakeMCP:
@@ -193,6 +198,20 @@ def test_confirmation_places_once_after_preview_and_replay_is_inert(monkeypatch)
     assert [name for name, _ in mcp.calls].count("place_order") == 1
 
 
+def test_legacy_order_replay_is_recognized_only_after_order_response(monkeypatch):
+    provider = FakeLLMProvider()
+    mcp = FakeMCP([])
+    agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+    agent.db.latest_assistant = SimpleNamespace(content="Order placed: old-1 from R1. Total Rs. 240.")
+    conversation.state = {"last_order": {"order_id": "old-1", "status": "PLACED", "total": 240}}
+
+    replay = asyncio.run(agent.chat(conversation.id, "yes"))
+
+    assert replay.status == "order_placed"
+    assert replay.actions[0].status == "already_placed"
+    assert not mcp.calls
+
+
 def test_no_preview_and_prompt_injection_never_place_order(monkeypatch):
     provider = FakeLLMProvider([LLMResponse(tool_calls=[LLMToolCall(
         id="attack-1", name="place_order", arguments={"confirmation_id": "forged"})])])
@@ -238,3 +257,167 @@ def test_changed_cart_refreshes_preview_without_placing_order(monkeypatch):
     assert result.status == "awaiting_confirmation"
     assert "new-preview" not in str(result.confirmation)
     assert [name for name, _ in mcp.calls] == ["preview_order", "view_cart", "preview_order"]
+
+
+def _search_provider_and_mcp(query):
+    provider = FakeLLMProvider([
+        LLMResponse(tool_calls=[LLMToolCall(id="new-search", name="search_restaurants", arguments={
+            "query": query,
+        })]),
+        LLMResponse(content="Here are verified options."),
+    ])
+    mcp = FakeMCP([_spec("search_restaurants", {
+        "query": {"type": "string"}, "diet": {"type": "string"},
+        "max_price": {"type": "integer"},
+    })], {"search_restaurants": [MCPToolResult("search_restaurants", data={
+        "restaurants": [{"restaurant_id": "R1", "name": "Verified Kitchen", "top_dishes": []}],
+    })]})
+    return provider, mcp
+
+
+def test_new_paneer_and_biryani_search_supersede_completed_order_context(monkeypatch):
+    for query, message in (("paneer", "Find vegetarian paneer dishes under Rs. 300"),
+                           ("biryani", "Suggest vegetarian biryani options under Rs. 300")):
+        provider, mcp = _search_provider_and_mcp(query)
+        agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+        conversation.state = {
+            "last_order": {"order_id": "old-1", "status": "DELIVERED", "total": 240},
+            "last_assistant_intent": "place_order", "last_assistant_status": "order_placed",
+            "constraints": {"diet": "nonveg", "budget_amount": 900,
+                            "budget_scope": "per_item", "max_price": 900},
+        }
+
+        result = asyncio.run(agent.chat(conversation.id, message))
+
+        assert result.status == "completed"
+        assert result.intent == "restaurant_search"
+        assert mcp.calls == [("search_restaurants", {"query": query, "diet": "veg", "max_price": 300})]
+        assert [item.content for item in provider.requests[0]["messages"]] == [message]
+        assert not any(name in {"place_order", "cancel_order"} for name, _ in mcp.calls)
+
+
+def test_new_search_discards_pending_preview_without_order_mutation(monkeypatch):
+    provider, mcp = _search_provider_and_mcp("paneer")
+    agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+    conversation.state = {
+        "pending_confirmation": {"confirmation_id": "old-preview", "preview": {"total": 400}},
+        "last_assistant_intent": "order_preview", "constraints": {},
+    }
+
+    result = asyncio.run(agent.chat(conversation.id, "Find paneer dishes under Rs. 300"))
+
+    assert result.status == "completed"
+    assert "pending_confirmation" not in conversation.state
+    assert [name for name, _ in mcp.calls] == ["search_restaurants"]
+    assert not any(name == "place_order" for name, _ in mcp.calls)
+
+
+def test_vegetarian_options_search_supersedes_pending_preview(monkeypatch):
+    provider, mcp = _search_provider_and_mcp("vegetarian food")
+    agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+    conversation.state = {
+        "pending_confirmation": {"confirmation_id": "old-preview", "preview": {"total": 400}},
+        "last_assistant_intent": "order_preview", "constraints": {},
+    }
+
+    result = asyncio.run(agent.chat(conversation.id, "Suggest vegetarian options under Rs. 500"))
+
+    assert result.status == "completed"
+    assert "pending_confirmation" not in conversation.state
+    assert [name for name, _ in mcp.calls] == ["search_restaurants"]
+    assert mcp.calls[0] == ("search_restaurants", {
+        "query": "vegetarian food", "diet": "veg", "max_price": 500,
+    })
+
+
+def test_first_message_names_a_new_conversation(monkeypatch):
+    provider, mcp = _search_provider_and_mcp("paneer")
+    agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+    conversation.title = "New conversation"
+    conversation.state_version = 0
+    message = "Find vegetarian paneer dishes under Rs. 300"
+
+    asyncio.run(agent.chat(conversation.id, message))
+
+    assert conversation.title == message
+
+
+def test_yes_after_legacy_budget_clarification_resumes_search_not_old_order(monkeypatch):
+    provider, mcp = _search_provider_and_mcp("paneer")
+    agent, conversation, persisted = _harness(monkeypatch, provider, mcp)
+    agent.db.latest_assistant = SimpleNamespace(
+        content="Should Rs. 300 be your maximum for each dish or for the whole order?")
+    conversation.state = {
+        "last_order": {"order_id": "old-1", "status": "PLACED", "total": 240},
+        "constraints": {"diet": "veg", "budget_amount": 300, "budget_scope": "ambiguous"},
+    }
+    persisted.extend([
+        {"role": "user", "content": "Find vegetarian paneer dishes under Rs. 300", "metadata": {}},
+        {"role": "assistant", "content": "Should Rs. 300 be your maximum for each dish or for the whole order?", "metadata": {}},
+        {"role": "user", "content": "yes", "metadata": {}},
+    ])
+
+    result = asyncio.run(agent.chat(conversation.id, "yes"))
+
+    assert result.status == "completed"
+    assert mcp.calls == [("search_restaurants", {"query": "paneer", "diet": "veg", "max_price": 300})]
+    assert "paneer" in provider.requests[0]["messages"][0].content.lower()
+    assert "per dish" in provider.requests[0]["messages"][0].content.lower()
+    assert not any(name == "place_order" for name, _ in mcp.calls)
+
+
+def test_ambiguous_cancel_request_then_new_search_cannot_cancel_delivered_order(monkeypatch):
+    provider = FakeLLMProvider([
+        LLMResponse(tool_calls=[LLMToolCall(id="ambiguous-cancel", name="cancel_order", arguments={})]),
+        LLMResponse(content="I did not cancel the delivered order."),
+        LLMResponse(tool_calls=[LLMToolCall(id="fresh-search", name="search_restaurants",
+                                            arguments={"query": "biryani"})]),
+        LLMResponse(content="Here are matching options."),
+    ])
+    mcp = FakeMCP([_spec("cancel_order"), _spec("search_restaurants", {
+        "query": {"type": "string"}, "diet": {"type": "string"},
+        "max_price": {"type": "integer"},
+    })], {"search_restaurants": [MCPToolResult("search_restaurants", data={
+        "restaurants": [{"restaurant_id": "R1", "name": "Verified Kitchen", "top_dishes": []}],
+    })]})
+    agent, conversation, _ = _harness(monkeypatch, provider, mcp)
+    conversation.state = {
+        "last_order": {"order_id": "delivered-1", "status": "DELIVERED", "total": 240},
+        "last_order_id": "delivered-1", "last_assistant_intent": "place_order",
+        "constraints": {},
+    }
+
+    cancelled = asyncio.run(agent.chat(conversation.id, "Cancel that and place this."))
+    searched = asyncio.run(agent.chat(conversation.id, "Find biryani under Rs. 300"))
+
+    assert cancelled.actions[0].status == "blocked"
+    assert searched.status == "completed"
+    assert [name for name, _ in mcp.calls] == ["search_restaurants"]
+    assert mcp.calls[0] == ("search_restaurants", {"query": "biryani", "max_price": 300})
+
+
+def test_short_yes_after_latest_search_question_keeps_order_history_out(monkeypatch):
+    provider, mcp = _search_provider_and_mcp("paneer")
+    agent, conversation, persisted = _harness(monkeypatch, provider, mcp)
+    agent.db.latest_assistant = SimpleNamespace(content="Would you like me to show the matching menu?")
+    conversation.state = {
+        "last_order": {"order_id": "old-1", "status": "DELIVERED", "total": 240},
+        "last_assistant_intent": "restaurant_search",
+        "constraints": {"diet": "veg", "budget_amount": 300,
+                        "budget_scope": "per_item", "max_price": 300},
+    }
+    persisted.extend([
+        {"role": "user", "content": "I placed an order yesterday", "metadata": {}},
+        {"role": "assistant", "content": "Order placed: old-1", "metadata": {}},
+        {"role": "user", "content": "Find vegetarian paneer dishes under Rs. 300", "metadata": {}},
+        {"role": "assistant", "content": "Would you like me to show the matching menu?", "metadata": {}},
+    ])
+
+    result = asyncio.run(agent.chat(conversation.id, "yes"))
+
+    assert result.status == "completed"
+    sent = provider.requests[0]["messages"]
+    assert [item.content for item in sent if item.role == "user"] == [
+        "Find vegetarian paneer dishes under Rs. 300", "yes"]
+    assert not any("placed an order yesterday" in item.content for item in sent)
+    assert [name for name, _ in mcp.calls] == ["search_restaurants"]

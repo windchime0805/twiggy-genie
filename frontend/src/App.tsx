@@ -93,6 +93,7 @@ export default function App() {
 
   useEffect(() => {
     if (!cartOpen) {
+      document.querySelectorAll<HTMLElement>(".sidebar, .topbar, .chat-column").forEach((panel) => panel.removeAttribute("inert"));
       if (cartWasOpen.current) cartToggleRef.current?.focus();
       cartWasOpen.current = false;
       return;
@@ -119,11 +120,6 @@ export default function App() {
     };
     document.addEventListener("keydown", trapFocus);
     return () => document.removeEventListener("keydown", trapFocus);
-  }, [cartOpen]);
-
-  useEffect(() => {
-    if (cartOpen) return;
-    document.querySelectorAll<HTMLElement>(".sidebar, .topbar, .chat-column").forEach((panel) => panel.removeAttribute("inert"));
   }, [cartOpen]);
 
   useEffect(() => {

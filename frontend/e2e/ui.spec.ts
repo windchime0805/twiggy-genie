@@ -74,11 +74,25 @@ test("theme, fixed conversation layout, cards, mobile cart drawer, and safe revi
   await page.setViewportSize({ width: 820, height: 900 });
   await page.getByRole("button", { name: "Open conversations" }).click();
   await expect(page.locator(".sidebar")).toHaveClass(/sidebar-open/);
+  await page.locator(".mobile-scrim").click({ position: { x: 400, y: 500 } });
+  await expect(page.locator(".sidebar")).not.toHaveClass(/sidebar-open/);
+  await page.getByRole("button", { name: "Open conversations" }).click();
+  await expect(page.locator(".sidebar")).toHaveClass(/sidebar-open/);
   await page.keyboard.press("Escape");
   await expect(page.locator(".sidebar")).not.toHaveClass(/sidebar-open/);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: "Open cart, 2 items" })).toBeVisible();
+  await page.getByRole("button", { name: "Open cart, 2 items" }).click();
+  await expect(page.locator(".order-rail")).toHaveClass(/cart-open/);
+  await page.getByRole("button", { name: "Close cart" }).click();
+  await expect(page.locator(".order-rail")).not.toHaveClass(/cart-open/);
+  await expect(page.getByRole("button", { name: "Open cart, 2 items" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "Open cart, 2 items" })).toBeFocused();
+  await page.getByRole("button", { name: "Open cart, 2 items" }).click();
+  await expect(page.locator(".order-rail")).toHaveClass(/cart-open/);
+  await page.getByRole("button", { name: "Dismiss cart overlay" }).click({ position: { x: 10, y: 100 } });
+  await expect(page.locator(".order-rail")).not.toHaveClass(/cart-open/);
   await page.getByRole("button", { name: "Open cart, 2 items" }).click();
   await expect(page.locator(".order-rail")).toHaveClass(/cart-open/);
   await page.getByRole("button", { name: /Review order/ }).click();

@@ -83,6 +83,38 @@ def _looks_like_cart_change(message: str) -> bool:
                           re.IGNORECASE))
 
 
+def _is_food_discovery_request(message: str) -> bool:
+    text = message.lower()
+    has_food = bool(re.search(
+        r"\b(?:restaurants?|food|dishes?|vegetarian|vegan|jain|eggetarian|non[- ]?vegetarian|"
+        r"cuisine|meals?|breakfast|lunch|dinner|paneer|biryani|dosa|idli|upma|pulao|pizza|noodles|thali|salad)\b",
+        text,
+    ))
+    has_search_intent = bool(re.search(
+        r"\b(?:find|search|recommend|suggest|show|looking for|browse|list)\b", text,
+    ))
+    has_search_constraint = bool(re.search(
+        r"\b(?:under|below|up to|at most|less than|within|near me|nearby)\b", text,
+    ))
+    return has_food and (has_search_intent or has_search_constraint)
+
+
+def _is_short_affirmative(message: str) -> bool:
+    return bool(re.fullmatch(r"\s*(?:yes|yes please|yeah|yep|ok|okay|sure)\s*[.!]?\s*", message, re.I))
+
+
+def _legacy_latest_intent(state: dict, latest_assistant: GenieMessage | None) -> str | None:
+    intent = state.get("last_assistant_intent")
+    if intent or latest_assistant is None:
+        return intent
+    content = latest_assistant.content.strip().lower()
+    if content.startswith("should ") and "each dish" in content and "whole order" in content:
+        return "budget_clarification"
+    if content.startswith("order placed:"):
+        return "place_order"
+    return None
+
+
 class GenieAgent:
     def __init__(self, db: Session, user: User, token: str, *, provider: LLMProvider,
                  mcp_client: MCPClient, settings: Settings):
@@ -118,6 +150,9 @@ class GenieAgent:
                        cart: dict | None = None, confirmation: dict | None = None,
                        warnings: list[str] | None = None, usage: LLMUsage | None = None,
                        tool_calls: int = 0) -> GenieChatResponse:
+        state["last_assistant_intent"] = intent
+        state["last_assistant_status"] = status
+        state.pop("awaiting_clarification", None)
         append_message(self.db, conversation, "assistant", message)
         conversation.state = state
         conversation.state_version += 1
@@ -270,25 +305,59 @@ class GenieAgent:
         self.db.commit()
         conversation = self._locked_conversation(conversation_id, message)
         state = dict(conversation.state or {})
+        if conversation.state_version == 0 and conversation.title == "New conversation":
+            conversation.title = re.sub(r"\s+", " ", message)[:120] or "New conversation"
+        latest_assistant = self.db.scalar(
+            select(GenieMessage).where(
+                GenieMessage.conversation_id == conversation.id,
+                GenieMessage.role == "assistant",
+            ).order_by(GenieMessage.sequence.desc()).limit(1)
+        )
+        latest_intent = _legacy_latest_intent(state, latest_assistant)
+        is_food_search = _is_food_discovery_request(message)
         append_message(self.db, conversation, "user", message)
-        previous = ConstraintState.model_validate(state.get("constraints", {}))
+        previous = ConstraintState() if is_food_search else ConstraintState.model_validate(state.get("constraints", {}))
         constraints, constraint_warnings = extract_constraints(message, previous)
         state["constraints"] = constraints.model_dump(mode="json")
 
-        if state.get("placement_unknown"):
+        if state.get("placement_unknown") and not is_food_search:
             return self._save_response(conversation, state,
                 "I can't safely retry an order with an unknown result. Check its status in the application first.",
                 status="error", warnings=["No order retry was attempted."])
 
         pending = state.get("pending_confirmation")
-        if pending:
+        resolving_budget_clarification = False
+        if is_food_search:
+            # A fresh search supersedes a preview question without touching the cart or order.
+            state.pop("pending_confirmation", None)
+            state.pop("awaiting_clarification", None)
+            pending = None
+        elif pending:
             decision = classify_confirmation(message)
             if decision != ConfirmationDecision.AMBIGUOUS or not _looks_like_cart_change(message):
                 return await self._resolve_confirmation(conversation, state, message)
             state.pop("pending_confirmation", None)
 
-        if not pending and classify_confirmation(message) == ConfirmationDecision.CONFIRM:
-            if state.get("last_order"):
+        if (not is_food_search and not pending and latest_intent == "budget_clarification"
+                and _is_short_affirmative(message)):
+            amount = constraints.budget_amount
+            if amount is not None:
+                constraints.budget_scope = "per_item"
+                constraints.max_price = amount
+                state["constraints"] = constraints.model_dump(mode="json")
+                resolving_budget_clarification = True
+
+        resolving_latest_question = bool(
+            not is_food_search and not pending and not resolving_budget_clarification
+            and _is_short_affirmative(message) and latest_assistant
+            and latest_assistant.content.strip().endswith("?")
+            and latest_intent not in {"order_preview", "place_order"}
+        )
+
+        if (not is_food_search and not pending and not resolving_budget_clarification
+                and not resolving_latest_question
+                and classify_confirmation(message) == ConfirmationDecision.CONFIRM):
+            if latest_intent == "place_order" and state.get("last_order"):
                 order = state["last_order"]
                 return self._save_response(conversation, state,
                     "That order was already placed; I did not place another one.\n" + order_message(order),
@@ -326,6 +395,22 @@ class GenieAgent:
         schema_map = tool_schema_by_name(specs)
         tools = to_llm_tools(specs)
         history = load_history(self.db, conversation, self.settings.genie_max_history_messages)
+        if is_food_search:
+            # A new discovery request must not inherit an older order or preview turn.
+            history = [LLMMessage(role="user", content=message)]
+        elif resolving_budget_clarification:
+            previous_search = next((item.content for item in reversed(history[:-1])
+                                    if item.role == "user" and _is_food_discovery_request(item.content)), None)
+            if previous_search:
+                amount = constraints.budget_amount
+                history = [LLMMessage(role="user", content=f"{previous_search} per dish (maximum {amount})")]
+        elif resolving_latest_question:
+            current_user_index = next((index for index in range(len(history) - 1, -1, -1)
+                                       if history[index].role == "user"), None)
+            previous_user_index = next((index for index in range((current_user_index or 0) - 1, -1, -1)
+                                        if history[index].role == "user"), None)
+            if previous_user_index is not None:
+                history = history[previous_user_index:]
         system = SYSTEM_PROMPT + "\n\n" + _messages_for_profile(self.user.profile, state)
         usage = LLMUsage()
         actions: list[GenieAction] = []

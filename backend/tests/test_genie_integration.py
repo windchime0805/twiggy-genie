@@ -70,6 +70,77 @@ def test_deterministic_fallback_uses_authenticated_mcp_and_catalogue_data(live_u
         get_settings.cache_clear()
 
 
+@pytest.mark.parametrize("provider_kind", ["gemini", "fallback"])
+def test_new_dish_search_ignores_completed_order_and_uses_per_dish_default(
+        live_url, monkeypatch, provider_kind):
+    monkeypatch.setenv("MCP_BASE_URL", f"{live_url}/mcp")
+    get_settings.cache_clear()
+    if provider_kind == "fallback":
+        provider = FallbackLLMProvider(QuotaLimitedProvider(), DemoLLMProvider(), cooldown_seconds=60)
+    else:
+        provider = FakeLLMProvider([
+            LLMResponse(tool_calls=[LLMToolCall(id="fresh-paneer-search", name="search_restaurants",
+                                                arguments={"query": "paneer"})]),
+            LLMResponse(content="Here are matching catalogue dishes."),
+        ])
+    monkeypatch.setattr("app.api.genie.get_provider", lambda: provider)
+    try:
+        with httpx.Client(base_url=live_url, timeout=20) as client:
+            profile = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
+            token = client.post("/api/eval/token", json=profile).json()["token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            created = client.post("/api/genie/conversations", headers=headers)
+            assert created.status_code == 201
+            conversation_id = created.json()["id"]
+
+            with new_session() as db:
+                conversation = db.get(GenieConversation, uuid.UUID(conversation_id))
+                conversation.state = {
+                    "last_order": {"order_id": "isolated-completed-order", "status": "DELIVERED", "total": 240},
+                    "last_assistant_intent": "place_order", "last_assistant_status": "order_placed",
+                    "constraints": {"diet": "nonveg", "budget_amount": 900,
+                                    "budget_scope": "per_item", "max_price": 900},
+                }
+                db.commit()
+                orders_before = db.scalar(select(func.count()).select_from(Order))
+
+            result = client.post("/api/genie/chat", headers=headers, json={
+                "conversation_id": conversation_id,
+                "message": "Find vegetarian paneer dishes under Rs. 300",
+            })
+            detail = client.get(f"/api/genie/conversations/{conversation_id}", headers=headers)
+
+        assert result.status_code == 200
+        payload = result.json()
+        assert payload["status"] == "completed"
+        assert payload["intent"] == "restaurant_search"
+        assert payload["recommendations"]
+        assert detail.status_code == 200
+        assert detail.json()["title"] == "Find vegetarian paneer dishes under Rs. 300"
+        restaurants = payload["recommendations"]
+        restaurant_ids = {item["restaurant_id"] for item in restaurants}
+        dishes = [dish for item in restaurants for dish in item.get("top_dishes", [])]
+        assert dishes
+        with new_session() as db:
+            actual_restaurants = set(db.scalars(select(Restaurant.id).where(
+                Restaurant.id.in_(restaurant_ids))).all())
+            actual_dishes = {dish.id: dish for dish in db.scalars(select(Dish).where(
+                Dish.id.in_({item["dish_id"] for item in dishes}))).all()}
+            assert db.scalar(select(func.count()).select_from(Order)) == orders_before
+        assert actual_restaurants == restaurant_ids
+        assert set(actual_dishes) == {item["dish_id"] for item in dishes}
+        assert all(actual_dishes[item["dish_id"]].price <= 300
+                   and actual_dishes[item["dish_id"]].veg_type == "veg"
+                   and actual_dishes[item["dish_id"]].price == item["price"] for item in dishes)
+        if provider_kind == "fallback":
+            assert any("deterministic fallback was used" in warning.lower()
+                       for warning in payload["warnings"])
+        else:
+            assert not payload["warnings"]
+    finally:
+        get_settings.cache_clear()
+
+
 def test_genie_http_uses_real_mcp_and_persists_confirmation_flow(live_url, monkeypatch):
     """Only the LLM is fake; MCP transport, auth, commerce, and DB are real."""
     monkeypatch.setenv("MCP_BASE_URL", f"{live_url}/mcp")
@@ -218,6 +289,7 @@ def test_genie_http_uses_real_mcp_and_persists_confirmation_flow(live_url, monke
             public_messages = own.json()["messages"]
             assert [message["role"] for message in public_messages].count("user") >= 8
             assert {message["role"] for message in public_messages} <= {"user", "assistant"}
+            assert all(message["content"].strip() for message in public_messages if message["role"] == "assistant")
             assert all("confirmation_id" not in message["content"] for message in public_messages)
 
             other_token = client.post("/api/eval/token", json=profile).json()["token"]

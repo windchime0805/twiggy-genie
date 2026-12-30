@@ -46,12 +46,14 @@ def test_confirmation_id_is_removed_and_preview_must_match_cart():
     assert not cart_matches_preview(preview, {**cart, "total": 181})
 
 
-def test_constraints_are_monotonic_and_budget_scope_is_clarified():
+def test_constraints_default_dish_budget_to_per_item_and_allow_explicit_total():
     state, _ = extract_constraints("vegetarian, no peanuts, under Rs. 500")
     assert state.diet == "veg"
     assert state.exclude_allergens == ["peanut"]
-    assert state.budget_scope == "ambiguous"
+    assert state.budget_scope == "per_item"
+    assert state.max_price == 500
     state, _ = extract_constraints("make that the whole order", state)
+    assert state.budget_scope == "total"
     args = apply_constraints("search_restaurants", {"max_price": 900}, state)
     assert args["max_price"] == 500
     assert args["exclude_allergens"] == ["peanut"]
