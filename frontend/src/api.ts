@@ -17,6 +17,7 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  response?: ChatResponse;
 };
 
 export type Restaurant = {
@@ -28,6 +29,7 @@ export type Restaurant = {
   price_band: number;
   is_open: boolean;
   eta_minutes: number | null;
+  image_url?: string | null;
   matching_dishes?: number;
   top_dishes?: Dish[];
 };
